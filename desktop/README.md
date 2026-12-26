@@ -197,7 +197,21 @@ LocalSend 是 Apache-2.0，本项目复用了它的**协议与接口语义**（�
 
 ---
 
-## 十、v1.4 这一轮加了什么（P0 + P1 全落）
+## 十、1.4 → 1.6 迭代记录
+
+### v1.6.0：接收 PIN、「仅信任设备」自动接收、速度与剩余时间
+
+| 能力 | 落点 |
+| --- | --- |
+| **接收 PIN 码**：设置里开关 + 4–8 位数字，开着时对方必须在 `?pin=` 里带对才给 token；文字消息通道也校验，防止绕过 | `model.rs`(`pin`)、`api.rs`(`prepare_upload`/`recv_message`)、`cmd_set_pin` |
+| 发送端遇到 401 自动弹 **需要 PIN 码** 卡片，记住本次运行内该设备的 PIN，之后直发不再问 | `client.rs`(401→中文提示)、`App.tsx`(`askPin`/`withPin`)、`Modals.tsx`(`PinModal`) |
+| **自动接收三态**：关闭 / 仅信任设备 / 全部设备（互斥，改动即存盘） | `cmd_set_auto_accept_favorites`、`SettingsModal` 分段按钮 |
+| 修正语义：收藏设备不再无条件自动接收，必须选中「仅信任设备」 | `api.rs`(`auto_ok`) |
+| 进度行显示 **实时速度 + 剩余时间**（400ms 采样 + 指数平滑） | `Chat.tsx`(`FileRow`) |
+
+验证（本机 192.168.4.52）：无 PIN/错 PIN 的 `prepare-upload` → `401 {"message":"PIN required"}`，对的 PIN → 正常发 token；`/api/linsend/message` 同样 401/200；模拟一个只会返回 401 的对端，客户端弹出 PIN 卡片、输入后带 `?pin=1234` 重发成功、第二条不再询问；限速对端下进度行显示 `3.1 MB · 77% · 342 KB/s · 剩 2 秒`。
+
+### v1.4：P0 + P1 全落
 
 | 优先级 | 能力 | 落点 |
 | --- | --- | --- |

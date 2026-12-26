@@ -177,8 +177,12 @@ pub struct Settings {
     pub download_dir: String,
     pub clipboard_sync: bool,
     pub auto_accept: bool,
+    /// 仅收藏（信任）的设备自动接收；与 auto_accept 互斥（前端保证互斥）
+    pub auto_accept_favorites: bool,
+    /// 接收 PIN 码：非空时对端必须在 prepare-upload 里带上正确 pin 才能发东西
+    pub pin: String,
     pub fingerprint: String,
-    /// 收藏（信任）设备的指纹列表：命中即自动接收
+    /// 收藏（信任）设备的指纹列表
     pub favorites: Vec<String>,
     /// 本机 6 位连接码
     pub code: String,

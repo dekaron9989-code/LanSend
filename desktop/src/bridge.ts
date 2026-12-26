@@ -24,13 +24,20 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   snapshot: () => call<Snapshot>("cmd_snapshot"),
-  sendText: (deviceId: string, text: string) => call<Message>("cmd_send_text", { deviceId, text }),
-  sendFiles: (deviceId: string, paths: string[]) => call<Message>("cmd_send_files", { deviceId, paths }),
+  sendText: (deviceId: string, text: string, pin?: string) =>
+    call<Message>("cmd_send_text", { deviceId, text, pin: pin ?? null }),
+  sendFiles: (deviceId: string, paths: string[], pin?: string) =>
+    call<Message>("cmd_send_files", { deviceId, paths, pin: pin ?? null }),
   answer: (requestId: string, accept: boolean) => call<void>("cmd_answer_request", { requestId, accept }),
   connect: (input: string) => call<Device>("cmd_connect", { input }),
   setAlias: (alias: string) => call<SelfView>("cmd_set_alias", { alias }),
   setDownloadDir: (dir: string) => call<SelfView>("cmd_set_download_dir", { dir }),
   setAutoAccept: (enabled: boolean) => call<boolean>("cmd_set_auto_accept", { enabled }),
+  /** 仅收藏（信任）设备自动接收，与 setAutoAccept 互斥 */
+  setAutoAcceptFavorites: (enabled: boolean) =>
+    call<boolean>("cmd_set_auto_accept_favorites", { enabled }),
+  /** 本机接收 PIN：空字符串表示关闭 */
+  setPin: (pin: string) => call<string>("cmd_set_pin", { pin }),
   copyText: (text: string) => call<void>("cmd_copy_text", { text }),
   clearChat: (deviceId: string) => call<void>("cmd_clear_chat", { deviceId }),
   removeDevice: (deviceId: string) => call<void>("cmd_remove_device", { deviceId }),
@@ -44,8 +51,8 @@ export const api = {
   /** 读取资源管理器里 Ctrl+C 复制的文件路径；没有文件时返回空数组 */
   clipboardFiles: () => call<string[]>("cmd_clipboard_files"),
   /** 重发一条失败的文件消息（只重发没成功的文件） */
-  retrySend: (deviceId: string, messageId: string) =>
-    call<Message>("cmd_retry_send", { deviceId, messageId }),
+  retrySend: (deviceId: string, messageId: string, pin?: string) =>
+    call<Message>("cmd_retry_send", { deviceId, messageId, pin: pin ?? null }),
   /** 跨网段扫描（TCP 探测），prefix 留空则扫本机所有网卡的 /24 */
   scan: (prefix: string, port: number) => call<ScanProgress>("cmd_scan", { prefix, port }),
   scanStop: () => call<void>("cmd_scan_stop"),

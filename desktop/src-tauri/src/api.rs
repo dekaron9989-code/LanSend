@@ -107,6 +107,7 @@ async fn register_handler(
 async fn prepare_upload(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(st): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
     Json(req): Json<PrepareUploadRequest>,
 ) -> Response {
     let mut info = req.info.clone();
@@ -117,11 +118,32 @@ async fn prepare_upload(
         .upsert_device(&info, &addr.ip().to_string(), false)
         .await;
     let settings = st.settings_snapshot().await;
+
+    // 接收 PIN：开了就必须由发送方在 ?pin= 里带上正确值，否则直接 401。
+    // LocalSend 官方客户端收到 401 会弹 PIN 输入框，重试时自动补上 pin。
+    let need_pin = settings.pin.trim().to_string();
+    if !need_pin.is_empty() {
+        let got = q.get("pin").map(|s| s.trim()).unwrap_or("");
+        if got != need_pin {
+            crate::debug_log(&format!(
+                "prepare-upload: pin mismatch from {} (got={})",
+                addr.ip(),
+                if got.is_empty() { "none" } else { "wrong" }
+            ));
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "message": "PIN required" })),
+            )
+                .into_response();
+        }
+    }
+
     crate::debug_log(&format!(
-        "prepare-upload from {} files={} auto_accept={}",
+        "prepare-upload from {} files={} auto_accept={}/{}",
         addr.ip(),
         req.files.len(),
-        settings.auto_accept
+        settings.auto_accept,
+        settings.auto_accept_favorites
     ));
 
     if req.files.is_empty() {
@@ -205,7 +227,10 @@ async fn prepare_upload(
     }
 
     let favorite = st.is_favorite(&dev.id).await;
-    let accepted = if settings.auto_accept || favorite {
+    // 自动接收分两档：全部设备 / 仅收藏（信任）设备。收藏不再无条件放行，
+    // 以免「只信任某些设备」也变成对全网的自动接收。
+    let auto_ok = settings.auto_accept || (settings.auto_accept_favorites && favorite);
+    let accepted = if auto_ok {
         true
     } else {
         notify(
@@ -588,10 +613,17 @@ struct IncomingMessage {
 async fn recv_message(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(st): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
     Json(body): Json<IncomingMessage>,
 ) -> StatusCode {
     if body.info.fingerprint.is_empty() || body.text.is_empty() {
         return StatusCode::BAD_REQUEST;
+    }
+    // 聊天文字走的是自定义通道，也要受接收 PIN 保护
+    let settings = st.settings_snapshot().await;
+    let need_pin = settings.pin.trim().to_string();
+    if !need_pin.is_empty() && q.get("pin").map(|s| s.trim()).unwrap_or("") != need_pin {
+        return StatusCode::UNAUTHORIZED;
     }
     let me = st.info_snapshot().await;
     if body.info.fingerprint == me.fingerprint {

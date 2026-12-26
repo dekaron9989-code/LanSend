@@ -139,6 +139,8 @@ fn main() {
             cmd_set_download_dir,
             cmd_set_clipboard_sync,
             cmd_set_auto_accept,
+            cmd_set_auto_accept_favorites,
+            cmd_set_pin,
             cmd_send_clipboard,
             cmd_copy_text,
             cmd_clear_chat,
@@ -393,6 +395,8 @@ fn load_settings(dir: &Path) -> Settings {
         download_dir: util::default_download_dir(),
         clipboard_sync: false,
         auto_accept: false,
+        auto_accept_favorites: false,
+        pin: String::new(),
         fingerprint: uuid::Uuid::new_v4().to_string(),
         favorites: Vec::new(),
         code: util::rand_digits(6),
@@ -445,6 +449,7 @@ async fn cmd_send_text(
     state: State<'_, Arc<AppState>>,
     device_id: String,
     text: String,
+    pin: Option<String>,
 ) -> Result<Message, String> {
     debug_log(&format!("cmd_send_text dev={device_id} len={}", text.chars().count()));
     let st = state.inner().clone();
@@ -460,7 +465,7 @@ async fn cmd_send_text(
     let ext = !dev.code.is_empty() || client::has_ext(&dev).await;
     if !ext {
         debug_log(&format!("cmd_send_text: {device_id} 无扩展，改按文本文件发送"));
-        return send_text_as_file(&st, &dev, &text).await;
+        return send_text_as_file(&st, &dev, &text, pin).await;
     }
 
     let mut msg = Message::new_text(&dev.id, "out", "text", &text);
@@ -468,7 +473,7 @@ async fn cmd_send_text(
     st.push_message(msg.clone()).await;
 
     let me = st.info_snapshot().await;
-    match client::send_text(&dev, &me, &text).await {
+    match client::send_text(&dev, &me, &text, pin.as_deref()).await {
         Ok(_) => {
             st.update_message(&dev.id, &msg.id, |m| m.state = "done".into())
                 .await;
@@ -491,6 +496,7 @@ async fn send_text_as_file(
     st: &Arc<AppState>,
     dev: &Device,
     text: &str,
+    pin: Option<String>,
 ) -> Result<Message, String> {
     let dir = std::env::temp_dir().join("linsend-text");
     std::fs::create_dir_all(&dir).map_err(|e| format!("临时目录不可写: {e}"))?;
@@ -520,6 +526,7 @@ async fn send_text_as_file(
         &msg.id,
         vec![("1".to_string(), path, size, name)],
         Some(text.to_string()),
+        pin,
     )
     .await?;
     Ok(msg)
@@ -568,6 +575,7 @@ async fn cmd_send_files(
     state: State<'_, Arc<AppState>>,
     device_id: String,
     paths: Vec<String>,
+    pin: Option<String>,
 ) -> Result<Message, String> {
     let st = state.inner().clone();
     let dev = get_device(&st, &device_id).await?;
@@ -606,7 +614,7 @@ async fn cmd_send_files(
     }
     st.push_message(msg.clone()).await;
 
-    let res = send_files_inner(&st, &dev, &msg.id, entries, None).await;
+    let res = send_files_inner(&st, &dev, &msg.id, entries, None, pin).await;
     if let Err(e) = res {
         return Err(e);
     }
@@ -620,6 +628,7 @@ async fn send_files_inner(
     msg_id: &str,
     entries: Vec<(String, PathBuf, u64, String)>,
     preview: Option<String>,
+    pin: Option<String>,
 ) -> Result<(), String> {
     use futures_util::StreamExt;
 
@@ -645,7 +654,7 @@ async fn send_files_inner(
         );
     }
 
-    let prepared = match client::prepare_upload(dev, &req).await {
+    let prepared = match client::prepare_upload(dev, &req, pin.as_deref()).await {
         Ok(p) => p,
         Err(e) => {
             let detail = e.to_string();
@@ -778,6 +787,7 @@ async fn cmd_retry_send(
     state: State<'_, Arc<AppState>>,
     device_id: String,
     message_id: String,
+    pin: Option<String>,
 ) -> Result<Message, String> {
     let st = state.inner().clone();
     let dev = get_device(&st, &device_id).await?;
@@ -832,7 +842,7 @@ async fn cmd_retry_send(
         None
     };
 
-    send_files_inner(&st, &dev, &message_id, entries, retry_preview).await?;
+    send_files_inner(&st, &dev, &message_id, entries, retry_preview, pin).await?;
     Ok(st
         .messages_for(&device_id)
         .await
@@ -1020,9 +1030,50 @@ async fn cmd_set_auto_accept(state: State<'_, Arc<AppState>>, enabled: bool) -> 
     {
         let mut s = state.settings.write().await;
         s.auto_accept = enabled;
+        if enabled {
+            // 与「仅收藏自动接收」互斥，跟 LocalSend 的行为一致
+            s.auto_accept_favorites = false;
+        }
     }
     state.save_settings().await;
     Ok(enabled)
+}
+
+#[tauri::command]
+async fn cmd_set_auto_accept_favorites(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<bool, String> {
+    {
+        let mut s = state.settings.write().await;
+        s.auto_accept_favorites = enabled;
+        if enabled {
+            s.auto_accept = false;
+        }
+    }
+    state.save_settings().await;
+    Ok(enabled)
+}
+
+/// 设置接收 PIN：留空表示关闭；开启时必须 4–8 位数字
+#[tauri::command]
+async fn cmd_set_pin(state: State<'_, Arc<AppState>>, pin: String) -> Result<String, String> {
+    let pin = pin.trim().to_string();
+    if !pin.is_empty() {
+        if !(4..=8).contains(&pin.chars().count()) || !pin.chars().all(|c| c.is_ascii_digit()) {
+            return Err("PIN 必须是 4–8 位数字".into());
+        }
+    }
+    {
+        let mut s = state.settings.write().await;
+        s.pin = pin.clone();
+    }
+    state.save_settings().await;
+    debug_log(&format!(
+        "pin updated: {}",
+        if pin.is_empty() { "off" } else { "on" }
+    ));
+    Ok(pin)
 }
 
 #[tauri::command]
@@ -1152,6 +1203,8 @@ async fn cmd_reset_defaults(state: State<'_, Arc<AppState>>) -> Result<SelfView,
         s.download_dir = util::default_download_dir();
         s.clipboard_sync = false;
         s.auto_accept = false;
+        s.auto_accept_favorites = false;
+        s.pin = String::new();
     }
     {
         let mut info = state.info.write().await;

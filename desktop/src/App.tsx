@@ -7,6 +7,7 @@ import {
   ConnectModal,
   HistoryModal,
   IncomingModal,
+  PinModal,
   QRModal,
   ScanModal,
   SettingsModal,
@@ -33,13 +34,20 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showScan, setShowScan] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const anyOverlay = showConnect || showQR || showSettings || showScan || showHistory || !!incoming;
+  // PIN：本次运行内记住每台设备的 PIN；pinAsk 非空时弹输入框
+  const pinsRef = useRef<Record<string, string>>({});
+  const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string } | null>(null);
+  const pinResolver = useRef<((pin: string | null) => void) | null>(null);
+  const anyOverlay =
+    showConnect || showQR || showSettings || showScan || showHistory || !!incoming || !!pinAsk;
   const [theme, setTheme] = useState<"light" | "dark">(
     (localStorage.getItem("linsend-theme") as "light" | "dark") || "light"
   );
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
+  const devicesRef = useRef<Device[]>([]);
+  devicesRef.current = devices;
 
   const notify = useCallback((text: string, type: "ok" | "err" | "info" = "info") => {
     const id = Date.now();
@@ -48,6 +56,37 @@ export default function App() {
       setToast((t) => (t && t.id === id ? null : t));
     }, 2600);
   }, []);
+
+  /* 对方开了接收 PIN 时，发东西会被 401 拦下：这里弹框问一次 PIN，
+     记住后自动带 pin 重试，同一台设备不用反复输。 */
+  const askPin = useCallback((deviceId: string, alias: string) => {
+    setPinAsk({ deviceId, alias });
+    return new Promise<string | null>((resolve) => {
+      pinResolver.current = resolve;
+    });
+  }, []);
+
+  const answerPin = useCallback((pin: string | null) => {
+    setPinAsk(null);
+    pinResolver.current?.(pin);
+    pinResolver.current = null;
+  }, []);
+
+  const withPin = useCallback(
+    async <T,>(deviceId: string, alias: string, fn: (pin?: string) => Promise<T>): Promise<T> => {
+      try {
+        return await fn(pinsRef.current[deviceId]);
+      } catch (e) {
+        const msg = String((e as Error)?.message ?? e);
+        if (!msg.includes("PIN")) throw e;
+        const pin = await askPin(deviceId, alias);
+        if (!pin) throw e;
+        pinsRef.current[deviceId] = pin;
+        return await fn(pin);
+      }
+    },
+    [askPin]
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -96,9 +135,6 @@ export default function App() {
   }, [notify]);
 
   /* --------------------------------------------------------------- events */
-  const devicesRef = useRef<Device[]>([]);
-  devicesRef.current = devices;
-
   useEffect(() => {
     const unsubs: Array<Promise<() => void>> = [];
 
@@ -183,8 +219,9 @@ export default function App() {
     async (text: string) => {
       const dev = selectedRef.current;
       if (!dev) return;
+      const target = devicesRef.current.find((d) => d.id === dev);
       try {
-        const m = await api.sendText(dev, text);
+        const m = await withPin(dev, target?.alias ?? dev, (pin) => api.sendText(dev, text, pin));
         // 对方是标准 LocalSend / 闪电藤这类客户端时，后端会把文字打包成 txt 走标准上传
         if (m && m.kind === "file") {
           notify("对方不是 LanSend 客户端，文字已按 txt 文件发送", "info");
@@ -193,7 +230,7 @@ export default function App() {
         notify(String(e), "err");
       }
     },
-    [notify]
+    [notify, withPin]
   );
 
   const sendFilesInternal = useCallback(
@@ -203,13 +240,14 @@ export default function App() {
         notify("请先在左侧选择一个设备", "err");
         return;
       }
+      const target = devicesRef.current.find((d) => d.id === dev);
       try {
-        await api.sendFiles(dev, paths);
+        await withPin(dev, target?.alias ?? dev, (pin) => api.sendFiles(dev, paths, pin));
       } catch (e) {
         notify(String(e), "err");
       }
     },
-    [notify]
+    [notify, withPin]
   );
 
   const pickFiles = useCallback(async () => {
@@ -268,8 +306,37 @@ export default function App() {
   const toggleAutoAccept = useCallback(
     async (v: boolean) => {
       await api.setAutoAccept(v);
-      setSettings((s) => (s ? { ...s, autoAccept: v } : s));
+      setSettings((s) => (s ? { ...s, autoAccept: v, autoAcceptFavorites: v ? false : s.autoAcceptFavorites } : s));
       notify(v ? "已开启自动接收" : "已关闭自动接收", "ok");
+    },
+    [notify]
+  );
+
+  /** 自动接收三态：off / 仅信任设备 / 全部设备（与 LocalSend 的 Quick Save 两档对齐） */
+  const setAutoAcceptMode = useCallback(
+    async (mode: "off" | "favorites" | "all") => {
+      try {
+        await api.setAutoAccept(mode === "all");
+        await api.setAutoAcceptFavorites(mode === "favorites");
+        setSettings((s) =>
+          s ? { ...s, autoAccept: mode === "all", autoAcceptFavorites: mode === "favorites" } : s
+        );
+        notify(
+          mode === "all" ? "已开启自动接收（所有设备）" : mode === "favorites" ? "仅信任设备自动接收" : "已关闭自动接收",
+          "ok"
+        );
+      } catch (e) {
+        notify(String(e), "err");
+      }
+    },
+    [notify]
+  );
+
+  const savePin = useCallback(
+    async (pin: string) => {
+      const saved = await api.setPin(pin);
+      setSettings((s) => (s ? { ...s, pin: saved } : s));
+      notify(saved ? `已开启接收 PIN：${saved}` : "已关闭接收 PIN", "ok");
     },
     [notify]
   );
@@ -302,15 +369,16 @@ export default function App() {
     async (messageId: string) => {
       const dev = selectedRef.current;
       if (!dev) return;
+      const target = devicesRef.current.find((d) => d.id === dev);
       notify("正在重发失败的文件…", "info");
       try {
-        await api.retrySend(dev, messageId);
+        await withPin(dev, target?.alias ?? dev, (pin) => api.retrySend(dev, messageId, pin));
         notify("重发完成", "ok");
       } catch (e) {
         notify(String(e), "err");
       }
     },
-    [notify]
+    [notify, withPin]
   );
 
   const toggleFavorite = useCallback(async () => {
@@ -319,7 +387,7 @@ export default function App() {
     try {
       const now = await api.toggleFavorite(dev);
       setDevices((list) => list.map((d) => (d.id === dev ? { ...d, favorite: now } : d)));
-      notify(now ? "已信任该设备，收到的文件会自动接收" : "已取消信任", "ok");
+      notify(now ? "已信任该设备（可在设置里让它自动接收）" : "已取消信任", "ok");
     } catch (e) {
       notify(String(e), "err");
     }
@@ -445,6 +513,8 @@ export default function App() {
         onSaveAlias={saveAlias}
         onPickDir={pickDownloadDir}
         onToggleAutoAccept={toggleAutoAccept}
+        onSetAutoAcceptMode={setAutoAcceptMode}
+        onSetPin={savePin}
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         onOpenDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
         onToggleAlwaysOnTop={toggleAlwaysOnTop}
@@ -452,6 +522,12 @@ export default function App() {
         onRegenerateCode={regenerateCode}
       />
       <IncomingModal request={incoming} onAnswer={answer} />
+      <PinModal
+        isOpen={!!pinAsk}
+        alias={pinAsk?.alias ?? ""}
+        onCancel={() => answerPin(null)}
+        onSubmit={(pin) => answerPin(pin)}
+      />
 
       {toast && <Toast text={toast.text} type={toast.type} />}
 

@@ -44,6 +44,8 @@ export type Settings = {
   downloadDir: string;
   clipboardSync: boolean;
   autoAccept: boolean;
+  autoAcceptFavorites: boolean;
+  pin: string;
   fingerprint: string;
   favorites: string[];
   code: string;

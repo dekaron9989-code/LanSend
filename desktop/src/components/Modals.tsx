@@ -752,6 +752,74 @@ export function IncomingModal({
   );
 }
 
+/* ------------------------------------------------------------- PIN 输入 */
+
+/** 对方开了接收 PIN，发送被拦下时弹这个：输入一次后本次运行内记住 */
+export function PinModal({
+  isOpen,
+  alias,
+  onCancel,
+  onSubmit,
+}: {
+  isOpen: boolean;
+  alias: string;
+  onCancel: () => void;
+  onSubmit: (pin: string) => void;
+}) {
+  const [pin, setPin] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (isOpen) {
+      setPin("");
+      setErr("");
+    }
+  }, [isOpen]);
+
+  const submit = () => {
+    const v = pin.trim();
+    if (!/^\d{4,8}$/.test(v)) {
+      setErr("PIN 是 4–8 位数字");
+      return;
+    }
+    onSubmit(v);
+  };
+
+  return (
+    <Sheet open={isOpen} onClose={onCancel} width={380} label="输入 PIN">
+      <SheetHead icon={<IconShield size={16} />} title="需要 PIN 码" onClose={onCancel} />
+      <SheetBody>
+        <p className="text-[13px] text-ink-soft leading-relaxed">
+          {alias} 开启了接收保护，请输入对方设备上设置的 PIN。
+        </p>
+        <Input
+          autoFocus
+          size="sm"
+          value={pin}
+          onValueChange={(v) => {
+            setPin(v.replace(/\D/g, "").slice(0, 8));
+            setErr("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submit();
+          }}
+          placeholder="4–8 位数字"
+          classNames={{ inputWrapper: `${fieldWrap} mt-3`, input: "text-[15px] num tracking-[0.3em]" }}
+        />
+        {err && <div className="mt-1.5 text-[11.5px] text-danger">{err}</div>}
+      </SheetBody>
+      <SheetFoot>
+        <Button variant="flat" className="bg-raised text-ink-soft shadow-hair text-[13px]" onPress={onCancel}>
+          取消
+        </Button>
+        <Button className="grad grad-ink shadow-glow text-[13px]" onPress={submit}>
+          发送
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
 /* --------------------------------------------------------------- settings */
 
 export function SettingsModal({
@@ -763,6 +831,8 @@ export function SettingsModal({
   onSaveAlias,
   onPickDir,
   onToggleAutoAccept,
+  onSetAutoAcceptMode,
+  onSetPin,
   onToggleTheme,
   onOpenDir,
   onToggleAlwaysOnTop,
@@ -777,6 +847,8 @@ export function SettingsModal({
   onSaveAlias: (alias: string) => Promise<void>;
   onPickDir: () => Promise<void>;
   onToggleAutoAccept: (v: boolean) => void;
+  onSetAutoAcceptMode: (mode: "off" | "favorites" | "all") => void;
+  onSetPin: (pin: string) => Promise<void>;
   onToggleTheme: () => void;
   onOpenDir: () => void;
   onToggleAlwaysOnTop: (v: boolean) => void;
@@ -786,6 +858,11 @@ export function SettingsModal({
   const [alias, setAlias] = useState(settings?.alias ?? "");
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState("");
+  const [pinDraft, setPinDraft] = useState(settings?.pin ?? "");
+
+  useEffect(() => {
+    setPinDraft(settings?.pin ?? "");
+  }, [settings?.pin, isOpen]);
 
   useEffect(() => {
     // 版本号直接读打包时写进 exe 的那份（tauri.conf.json → package version）
@@ -863,19 +940,92 @@ export function SettingsModal({
         </div>
 
         <div className="mt-4 rounded-[14px] bg-raised shadow-hair divide-y divide-line">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={!!settings?.autoAccept}
-            onClick={() => onToggleAutoAccept(!settings?.autoAccept)}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-t-[14px] transition-colors hover:bg-accent-soft/40"
-          >
-            <div>
-              <div className="text-[13px] text-ink">自动接收文件</div>
-              <div className="mt-0.5 text-[11.5px] text-ink-mute">关闭时会弹窗询问是否接收（收藏的设备总是自动接收）</div>
+          <div className="px-3.5 py-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[13px] text-ink">自动接收文件</div>
+                <div className="mt-0.5 text-[11.5px] text-ink-mute">
+                  {settings?.autoAccept
+                    ? "任何设备发来的文件都直接收下，不再询问"
+                    : settings?.autoAcceptFavorites
+                    ? "只有「信任的设备」直接收下，其他设备会弹窗询问"
+                    : "都弹窗询问是否接收，最安全"}
+                </div>
+              </div>
             </div>
-            <Toggle checked={!!settings?.autoAccept} />
-          </button>
+            <div className="mt-2 flex gap-1 p-0.5 rounded-[10px] bg-[color-mix(in_srgb,var(--ink)_5%,transparent)]">
+              {(
+                [
+                  ["off", "关闭"],
+                  ["favorites", "仅信任设备"],
+                  ["all", "全部设备"],
+                ] as const
+              ).map(([mode, label]) => {
+                const active = settings?.autoAccept
+                  ? mode === "all"
+                  : settings?.autoAcceptFavorites
+                  ? mode === "favorites"
+                  : mode === "off";
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => onSetAutoAcceptMode(mode)}
+                    className={`flex-1 h-7 rounded-[8px] text-[12px] transition-colors ${
+                      active
+                        ? "bg-[var(--canvas)] text-accent shadow-hair font-medium"
+                        : "text-ink-mute hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] text-ink">接收 PIN 码</div>
+                <div className="mt-0.5 text-[11.5px] text-ink-mute">
+                  开启后，对方必须输入这串数字才能给你发东西（防同网段乱发）
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!settings?.pin}
+                className="shrink-0"
+                onClick={() => {
+                  if (settings?.pin) void onSetPin("");
+                  else void onSetPin("1234");
+                }}
+              >
+                <Toggle checked={!!settings?.pin} />
+              </button>
+            </div>
+            {!!settings?.pin && (
+              <div className="mt-2 flex gap-2">
+                <Input
+                  size="sm"
+                  value={pinDraft}
+                  onValueChange={setPinDraft}
+                  maxLength={8}
+                  placeholder="4–8 位数字"
+                  classNames={{ inputWrapper: fieldWrap, input: "text-[13px] num tracking-[0.2em]" }}
+                />
+                <Button
+                  size="sm"
+                  className="grad grad-ink shadow-glow text-[13px]"
+                  onPress={() => void onSetPin(pinDraft).catch(() => {})}
+                >
+                  保存
+                </Button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             role="switch"

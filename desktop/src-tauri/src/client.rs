@@ -90,8 +90,20 @@ pub async fn register(dev: &Device, me: &Info) -> Result<()> {
     Ok(())
 }
 
-pub async fn prepare_upload(dev: &Device, req: &PrepareUploadRequest) -> Result<PrepareUploadResponse> {
-    let url = format!("{}/api/localsend/v2/prepare-upload", dev.base_url());
+pub async fn prepare_upload(
+    dev: &Device,
+    req: &PrepareUploadRequest,
+    pin: Option<&str>,
+) -> Result<PrepareUploadResponse> {
+    let pin = pin.map(str::trim).filter(|p| !p.is_empty());
+    let url = match pin {
+        Some(p) => format!(
+            "{}/api/localsend/v2/prepare-upload?pin={}",
+            dev.base_url(),
+            urlencoding::encode(p)
+        ),
+        None => format!("{}/api/localsend/v2/prepare-upload", dev.base_url()),
+    };
     let resp = quick().post(&url).json(req).send().await?;
     let status = resp.status();
     if status == reqwest::StatusCode::NO_CONTENT {
@@ -133,6 +145,8 @@ pub async fn prepare_upload(dev: &Device, req: &PrepareUploadRequest) -> Result<
             files,
             offsets,
         })
+    } else if status == reqwest::StatusCode::UNAUTHORIZED {
+        Err(anyhow!("需要 PIN 码：对方开启了接收保护"))
     } else if status == reqwest::StatusCode::FORBIDDEN {
         Err(anyhow!("对方拒绝接收"))
     } else if status == reqwest::StatusCode::CONFLICT {
@@ -245,10 +259,21 @@ pub async fn has_ext(dev: &Device) -> bool {
     }
 }
 
-pub async fn send_text(dev: &Device, me: &Info, text: &str) -> Result<()> {
-    let url = format!("{}/api/linsend/message", dev.base_url());
+pub async fn send_text(dev: &Device, me: &Info, text: &str, pin: Option<&str>) -> Result<()> {
+    let pin = pin.map(str::trim).filter(|p| !p.is_empty());
+    let url = match pin {
+        Some(p) => format!(
+            "{}/api/linsend/message?pin={}",
+            dev.base_url(),
+            urlencoding::encode(p)
+        ),
+        None => format!("{}/api/linsend/message", dev.base_url()),
+    };
     let body = serde_json::json!({ "info": me, "text": text, "ts": crate::util::now_ms() });
     let resp = quick().post(&url).json(&body).send().await?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow!("需要 PIN 码：对方开启了接收保护"));
+    }
     if !resp.status().is_success() {
         return Err(anyhow!("消息发送失败 ({})", resp.status()));
     }

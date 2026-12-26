@@ -92,6 +92,35 @@ function FileRow({
 }) {
   const sending = file.status === "sending" || (state === "sending" && file.status !== "done");
   const pct = file.size > 0 ? Math.min(100, Math.round((file.transferred / file.size) * 100)) : 0;
+  // 速度/剩余时间：进度事件约 8fps 推过来，这里按 400ms 采样做一次指数平滑，避免数字乱跳
+  const sample = useRef({ sent: 0, t: 0, speed: 0 });
+  let speed = 0;
+  if (sending) {
+    const now = Date.now();
+    const s = sample.current;
+    if (s.t === 0) {
+      s.t = now;
+      s.sent = file.transferred;
+    } else if (file.transferred !== s.sent) {
+      const dt = (now - s.t) / 1000;
+      if (dt >= 0.4) {
+        const inst = Math.max(0, file.transferred - s.sent) / dt;
+        s.speed = s.speed > 0 ? s.speed * 0.6 + inst * 0.4 : inst;
+        s.sent = file.transferred;
+        s.t = now;
+      }
+    }
+    speed = s.speed;
+  }
+  const rest = Math.max(0, file.size - file.transferred);
+  const eta = speed > 1 ? rest / speed : 0;
+  const speedText = speed > 1 ? `${humanSize(speed)}/s` : "";
+  const etaText =
+    eta > 0 && eta < 86400
+      ? eta >= 60
+        ? `${Math.floor(eta / 60)}:${String(Math.round(eta % 60)).padStart(2, "0")}`
+        : `${Math.max(1, Math.round(eta))} 秒`
+      : "";
   const failed = file.status === "failed" || state === "failed";
   const done = file.status === "done";
   const kind = fileKind(file.name);
@@ -151,7 +180,8 @@ function FileRow({
         </span>
         <span className={`num mt-0.5 block text-[11.5px] ${meta}`}>
           {humanSize(file.size)}
-          {sending && ` · ${pct}%`}
+          {sending &&
+            ` · ${pct}%${speedText ? ` · ${speedText}` : ""}${etaText ? ` · 剩 ${etaText}` : ""}`}
           {done && " · 已完成"}
           {failed && <span className="text-danger"> · 失败</span>}
         </span>
