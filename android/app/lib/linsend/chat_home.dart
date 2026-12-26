@@ -214,7 +214,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           Container(
             padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
             decoration: BoxDecoration(
-              gradient: Ls.primaryGradient,
+              gradient: ls.grad,
               borderRadius: BorderRadius.circular(Ls.rXl),
               boxShadow: [
                 BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.28), blurRadius: 20, offset: const Offset(0, 8)),
