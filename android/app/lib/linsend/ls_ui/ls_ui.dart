@@ -108,7 +108,7 @@ class LsButton extends StatelessWidget {
     Border? border;
     switch (variant) {
       case LsButtonVariant.primary:
-        gradient = enabled ? Ls.primaryGradient : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
+        gradient = enabled ? ls.grad : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
         fg = enabled ? Colors.white : ls.textDim;
         break;
       case LsButtonVariant.soft:
@@ -435,7 +435,7 @@ class LsProgress extends StatelessWidget {
               widthFactor: animated && v <= 0 ? 0.4 : v,
               child: Container(
                 decoration: BoxDecoration(
-                  gradient: Ls.primaryGradient,
+                  gradient: ls.grad,
                   borderRadius: BorderRadius.circular(height),
                 ),
               ),
@@ -584,45 +584,64 @@ class LsNavBar extends StatelessWidget {
     final ls = LsColor.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
-      padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom > 0 ? 10 : 14),
+      padding: EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, bottom > 0 ? 8 : 12),
       color: Colors.transparent,
-      child: Container(
-        height: 62,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(31),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: ls.isDark ? 0.45 : 0.08),
-              blurRadius: 22,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        // 只在导航条这一处做单层毛玻璃：模糊半径 16，低端机也能跑满 60 帧
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(31),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: Container(
-              decoration: BoxDecoration(
-                color: ls.surface.withValues(alpha: ls.isDark ? 0.74 : 0.8),
-                borderRadius: BorderRadius.circular(31),
-                border: Border.all(color: ls.line),
+      // 高度含「选中项抬起」需要的头顶空间，条本身从 top:8 开始
+      child: SizedBox(
+        height: 70,
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 8,
+              bottom: 0,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(31),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: ls.isDark ? 0.45 : 0.08),
+                      blurRadius: 22,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                // 只在导航条这一处做单层毛玻璃：模糊半径 16，低端机也能跑满 60 帧
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(31),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: ls.glass,
+                        borderRadius: BorderRadius.circular(31),
+                        border: Border.all(color: ls.line),
+                      ),
+                    ),
+                  ),
+                ),
               ),
+            ),
+            Positioned.fill(
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   for (var i = 0; i < _items.length; i++)
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => onChange(i),
-                        child: Center(
-                          child: _NavPill(
-                            icon: _items[i].icon,
-                            label: _items[i].label,
-                            selected: i == index,
-                            badge: i == 0 ? unread : 0,
-                            ls: ls,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Center(
+                            child: _NavPill(
+                              icon: _items[i].icon,
+                              label: _items[i].label,
+                              selected: i == index,
+                              badge: i == 0 ? unread : 0,
+                              ls: ls,
+                            ),
                           ),
                         ),
                       ),
@@ -630,7 +649,7 @@ class LsNavBar extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -648,15 +667,29 @@ class _NavPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected ? Colors.white : ls.textDim;
+    // 选中态靠「抬起 + 白底 + 阴影」表达，不填充渐变：深浅主题下都稳，也完全不闪
+    final fg = selected ? ls.accent : ls.textDim;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: selected ? 16 : 12, vertical: 8),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          transform: Matrix4.translationValues(0, selected ? -8 : 0, 0),
+          padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 12, vertical: 8),
           decoration: BoxDecoration(
-            gradient: selected ? Ls.primaryGradient : null,
-            borderRadius: BorderRadius.circular(22),
+            color: selected ? ls.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: selected ? ls.line : Colors.transparent),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.12),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -664,7 +697,7 @@ class _NavPill extends StatelessWidget {
               Icon(icon, size: 19, color: fg),
               if (selected) ...[
                 const SizedBox(width: 6),
-                Text(label, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2)),
+                Text(label, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w700, height: 1.2)),
               ],
             ],
           ),
@@ -690,6 +723,121 @@ class _NavPill extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 传输态底部栏：导航临时让位给正在进行的任务（进度环 + 文件名 + 速度/剩余 + 取消）
+class LsTaskDock extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final double progress; // 0..1
+  final VoidCallback? onCancel;
+
+  const LsTaskDock({
+    required this.title,
+    required this.subtitle,
+    required this.progress,
+    this.onCancel,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final pct = (progress.clamp(0.0, 1.0) * 100).round();
+    return Container(
+      padding: EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, bottom > 0 ? 8 : 12),
+      color: Colors.transparent,
+      child: Container(
+        height: 70,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(31),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.1),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(31),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              decoration: BoxDecoration(
+                color: ls.glass,
+                borderRadius: BorderRadius.circular(31),
+                border: Border.all(color: ls.line),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: CircularProgressIndicator(
+                            value: progress.clamp(0.0, 1.0),
+                            strokeWidth: 3.5,
+                            backgroundColor: ls.surfaceAlt,
+                            valueColor: AlwaysStoppedAnimation(ls.accent),
+                          ),
+                        ),
+                        Text('$pct', style: TextStyle(color: ls.text, fontSize: 11, fontWeight: FontWeight.w700, height: 1)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onCancel,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: ls.surfaceAlt,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: ls.line),
+                      ),
+                      child: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
