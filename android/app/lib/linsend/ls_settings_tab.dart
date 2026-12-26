@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
@@ -37,6 +38,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
     final settings = context.ref.watch(settingsProvider);
+    final currentSkin = context.ref.watch(lsSkinProvider);
     if (!_aliasInited) {
       _alias.text = settings.alias;
       _aliasInited = true;
@@ -177,6 +179,32 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       (ThemeMode.dark, '深色'),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  Divider(height: 1, color: ls.line),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text('配色', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 8),
+                      Text('切换后立即生效', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (final skin in LsSkin.values) ...[
+                        Expanded(
+                          child: _SkinSwatch(
+                            skin: skin,
+                            selected: currentSkin == skin,
+                            ls: ls,
+                            onTap: () => context.ref.notifier(lsSkinProvider).set(skin),
+                          ),
+                        ),
+                        if (skin != LsSkin.values.last) const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -286,7 +314,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'LanSend 1.3.0 · 与 LocalSend 协议互通',
+              'LanSend 1.4.0 · 与 LocalSend 协议互通',
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
@@ -333,6 +361,56 @@ class _SettingsHostPage extends StatelessWidget {
         title: Text('全部设置', style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w600)),
       ),
       body: const SettingsTab(),
+    );
+  }
+}
+
+/// 主题包色卡：一个渐变圆点 + 名称，选中的加一圈强调色描边
+class _SkinSwatch extends StatelessWidget {
+  final LsSkin skin;
+  final bool selected;
+  final LsColor ls;
+  final VoidCallback onTap;
+
+  const _SkinSwatch({required this.skin, required this.selected, required this.ls, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = LsColor.paletteOf(skin, ls.brightness);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          color: selected ? ls.accentSoft : ls.surfaceAlt,
+          borderRadius: BorderRadius.circular(Ls.rMd),
+          border: Border.all(color: selected ? ls.accent : ls.line, width: selected ? 1.4 : 1),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              skin.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: selected ? ls.accent : ls.textDim,
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
