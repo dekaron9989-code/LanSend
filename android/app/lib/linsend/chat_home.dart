@@ -88,7 +88,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              _header(context, ls, alias),
+              _header(context, ls, alias, devices.length),
+              _heroCard(context, ls, devices.length, peers.length, ChatStore.instance.unreadCount),
               _shareBanner(context, ls),
               _nearbySection(context, ls, devices),
               if (peers.isNotEmpty) ...[
@@ -162,54 +163,171 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     );
   }
 
-  Widget _header(BuildContext context, LsColor ls, String alias) {    return Padding(
+  Widget _header(BuildContext context, LsColor ls, String alias, int onlineCount) {
+    return Padding(
       padding: EdgeInsets.only(
-        top: MediaQuery.paddingOf(context).top + 12,
+        top: MediaQuery.paddingOf(context).top + 10,
         left: Ls.pagePad,
         right: Ls.pagePad,
-        bottom: 4,
+        bottom: 0,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  gradient: Ls.primaryGradient,
-                  borderRadius: BorderRadius.circular(13),
-                  boxShadow: [
-                    BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.32), blurRadius: 16, offset: const Offset(0, 6)),
-                  ],
-                ),
-                child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 23),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'LanSend',
-                    style: TextStyle(color: ls.text, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 0.2, height: 1.1),
-                  ),
-                  const SizedBox(height: 2),
-                  Text('局域网直传 · 无需账号', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2)),
-                ],
-              ),
+              Text('会话', style: TextStyle(color: ls.text, fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -0.3, height: 1.1)),
               const Spacer(),
               LsIconButton(icon: Icons.radar_rounded, busy: _scanning, onPressed: _scan),
               const SizedBox(width: 8),
               LsIconButton(icon: Icons.add_link_rounded, onPressed: _manualConnect),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            '我是「$alias」 · 同一局域网即可互传，文字和文件都走同一个会话',
-            style: TextStyle(color: ls.textDim, fontSize: 12, height: 1.35),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '我是「$alias」 · $onlineCount 台设备在线',
+                style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
+              ),
+            ],
           ),
+        ],
+      ),
+    );
+  }
+
+  /// 渐变主卡：本机地址放大，对方照着填就能连；右侧是扫描入口
+  Widget _heroCard(BuildContext context, LsColor ls, int onlineCount, int peerCount, int unread) {
+    final settings = context.ref.watch(settingsProvider);
+    final ip = context.ref.watch(localIpProvider).localIps.firstOrNull ?? '—';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, 0),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+            decoration: BoxDecoration(
+              gradient: Ls.primaryGradient,
+              borderRadius: BorderRadius.circular(Ls.rXl),
+              boxShadow: [
+                BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.28), blurRadius: 20, offset: const Offset(0, 8)),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.lan_outlined, size: 14, color: Colors.white70),
+                    const SizedBox(width: 6),
+                    const Text('本机地址', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w500)),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        settings.https ? 'HTTPS' : 'HTTP',
+                        style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '$ip:${settings.port}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 23,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                          height: 1.15,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: _scan,
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.radar_rounded, size: 15, color: ls.accent),
+                            const SizedBox(width: 6),
+                            Text('扫描', style: TextStyle(color: ls.accent, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '对方搜不到你时，让他在这里手动填这串地址',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 10.5, height: 1.3),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _statCell(ls, '$onlineCount', '在线设备')),
+              const SizedBox(width: 8),
+              Expanded(child: _statCell(ls, '$peerCount', '最近会话')),
+              const SizedBox(width: 8),
+              Expanded(child: _statCell(ls, '$unread', '未读消息', highlight: unread > 0)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCell(LsColor ls, String value, String label, {bool highlight = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      decoration: BoxDecoration(
+        color: ls.surface,
+        borderRadius: BorderRadius.circular(Ls.rMd),
+        border: Border.all(color: ls.line),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              color: highlight ? ls.accent : ls.text,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(label, style: TextStyle(color: ls.textDim, fontSize: 10.5)),
         ],
       ),
     );
@@ -232,75 +350,98 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LsSectionHeader(title: '附近设备 · ${devices.length}', action: '扫描', onAction: _scan),
-        // 双列卡片：一屏能看到 4 台，比横滑一排更容易扫视
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              mainAxisExtent: 118,
-            ),
-            itemCount: devices.length,
-            itemBuilder: (context, index) {
-              final device = devices[index];
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  final peer = ChatStore.instance.ensurePeer(
-                    device.fingerprint,
-                    alias: device.alias,
-                    model: device.deviceModel,
-                  );
-                  _open(peer, device);
-                },
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-                  decoration: BoxDecoration(
-                    color: ls.surface,
-                    borderRadius: BorderRadius.circular(Ls.rLg),
-                    border: Border.all(color: ls.line),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        ...devices.map((device) => _deviceRow(context, ls, device)),
+      ],
+    );
+  }
+
+  /// 单列宽卡：头像 + 名称/型号 + IP，右侧一个「发消息」小按钮
+  Widget _deviceRow(BuildContext context, LsColor ls, Device device) {
+    final channel = device.channels.whereType<HttpChannel>().firstOrNull;
+    final host = channel?.host ?? device.ip ?? '';
+    final subtitle = [
+      _typeLabel(device),
+      if (host.isNotEmpty) host,
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 0, Ls.pagePad, 8),
+      child: LsCard(
+        padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+        onTap: () {
+          final peer = ChatStore.instance.ensurePeer(
+            device.fingerprint,
+            alias: device.alias,
+            model: device.deviceModel,
+          );
+          _open(peer, device);
+        },
+        child: Row(
+          children: [
+            LsAvatar(name: device.alias, fingerprint: device.fingerprint, size: 44, online: true),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          LsAvatar(name: device.alias, fingerprint: device.fingerprint, size: 38, online: true),
-                          const Spacer(),
-                          Icon(
-                            device.deviceType == DeviceType.mobile ? Icons.smartphone_rounded : Icons.computer_rounded,
-                            size: 16,
-                            color: ls.textDim,
-                          ),
-                        ],
+                      Flexible(
+                        child: Text(
+                          device.alias,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ls.text, fontSize: 14.5, fontWeight: FontWeight.w600),
+                        ),
                       ),
-                      const Spacer(),
-                      Text(
-                        device.alias,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _typeLabel(device),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: ls.textDim, fontSize: 11),
+                      const SizedBox(width: 6),
+                      Icon(
+                        device.deviceType == DeviceType.mobile ? Icons.smartphone_rounded : Icons.computer_rounded,
+                        size: 14,
+                        color: ls.textDim,
                       ),
                     ],
                   ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: () {
+                final peer = ChatStore.instance.ensurePeer(
+                  device.fingerprint,
+                  alias: device.alias,
+                  model: device.deviceModel,
+                );
+                _open(peer, device);
+              },
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: ls.accentSoft,
+                  borderRadius: BorderRadius.circular(999),
                 ),
-              );
-            },
-          ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.chat_bubble_outline_rounded, size: 13, color: ls.accent),
+                    const SizedBox(width: 5),
+                    Text('发消息', style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
