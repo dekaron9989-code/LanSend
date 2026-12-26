@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+import 'package:localsend_app/model/state/send/send_session_state.dart';
+import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_isolates/model/session_status.dart';
+import 'package:refena_flutter/refena_flutter.dart';
+
+/// 底部栏的「智能态」：
+/// - 空闲 → 普通导航（抬起式选中）
+/// - 有发送任务在进行 → 整条换成任务坞（进度环 + 文件名 + 速度/剩余 + 取消）
+///
+/// 数据直接来自 LocalSend 的 sendProvider / fileTransferProvider，不另造一套状态。
+class LsBottomBar extends StatefulWidget {
+  final int index;
+  final int unread;
+  final ValueChanged<int> onChange;
+
+  const LsBottomBar({required this.index, required this.unread, required this.onChange, super.key});
+
+  @override
+  State<LsBottomBar> createState() => _LsBottomBarState();
+}
+
+class _LsBottomBarState extends State<LsBottomBar> {
+  String? _sessionId;
+  int _doneBytes = 0;
+  DateTime _sampleAt = DateTime.now();
+  double _speed = 0; // bytes / s
+
+  /// 速度是「两次采样之间的增量」，所以必须有个低频心跳兜底：进度停住时也能把速度归零
+  Timer? _heartbeat;
+
+  @override
+  void initState() {
+    super.initState();
+    _heartbeat = Timer.periodic(const Duration(milliseconds: 900), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _heartbeat?.cancel();
+    super.dispose();
+  }
+
+  static SendSessionState? _activeSession(Map<String, SendSessionState> sessions) {
+    return sessions.values.firstWhereOrNull((s) => s.status == SessionStatus.sending) ??
+        sessions.values.firstWhereOrNull((s) => s.status == SessionStatus.waiting);
+  }
+
+  static (int done, int total) _bytesOf(SendSessionState session, FileTransferNotifier notifier) {
+    var done = 0;
+    var total = 0;
+    for (final entry in session.files.entries) {
+      final size = entry.value.file.size;
+      total += size;
+      done += (size * notifier.getProgress(sessionId: session.sessionId, fileId: entry.key)).round();
+    }
+    return (done, total);
+  }
+
+  static String _fmtBytes(double bytes) {
+    if (bytes >= 1024 * 1024 * 1024) return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(1)} GB';
+    if (bytes >= 1024 * 1024) return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    return '${bytes.toStringAsFixed(0)} B';
+  }
+
+  static String _fmtRemaining(int total, int done, double speed) {
+    if (speed <= 1024) return '等待数据…';
+    final secs = ((total - done) / speed).ceil();
+    if (secs <= 0) return '即将完成';
+    if (secs >= 60) return '剩余 ${(secs / 60).floor()} 分 ${secs % 60} 秒';
+    return '剩余 $secs 秒';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final transfers = context.ref.watch(fileTransferProvider);
+    final sessions = context.ref.watch(sendProvider);
+    final session = _activeSession(sessions);
+    if (session == null) {
+      _sessionId = null;
+      _speed = 0;
+      return LsNavBar(
+        index: widget.index,
+        unread: widget.unread,
+        onChange: widget.onChange,
+      );
+    }
+
+    final (done, total) = _bytesOf(session, transfers);
+    final now = DateTime.now();
+    if (_sessionId != session.sessionId) {
+      _sessionId = session.sessionId;
+      _doneBytes = done;
+      _sampleAt = now;
+      _speed = 0;
+    } else {
+      final dt = now.difference(_sampleAt).inMilliseconds;
+      if (dt >= 400) {
+        final delta = done - _doneBytes;
+        if (delta >= 0) {
+          final inst = delta * 1000 / dt;
+          _speed = _speed <= 0 ? inst : _speed * 0.6 + inst * 0.4;
+        }
+        _doneBytes = done;
+        _sampleAt = now;
+      }
+    }
+
+    final progress = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    final waiting = session.status == SessionStatus.waiting;
+    final first = session.files.values.firstOrNull;
+    final name = first?.file.fileName ?? '正在发送';
+    final title = session.files.length > 1 ? '$name 等 ${session.files.length} 个文件' : name;
+    final subtitle = waiting
+        ? '等待对方接收…'
+        : _speed > 1024
+            ? '${_fmtBytes(_speed)}/s · ${_fmtRemaining(total, done, _speed)}'
+            : '正在建立连接…';
+
+    return LsTaskDock(
+      title: title,
+      subtitle: subtitle,
+      progress: waiting ? 0 : progress,
+      onCancel: () => context.ref.notifier(sendProvider).cancelSession(session.sessionId),
+    );
+  }
+}
