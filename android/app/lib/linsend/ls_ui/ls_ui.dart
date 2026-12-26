@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 
@@ -587,9 +589,7 @@ class LsNavBar extends StatelessWidget {
       child: Container(
         height: 62,
         decoration: BoxDecoration(
-          color: ls.surface,
           borderRadius: BorderRadius.circular(31),
-          border: Border.all(color: ls.line),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: ls.isDark ? 0.45 : 0.08),
@@ -598,25 +598,39 @@ class LsNavBar extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
-          children: [
-            for (var i = 0; i < _items.length; i++)
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChange(i),
-                  child: Center(
-                    child: _NavPill(
-                      icon: _items[i].icon,
-                      label: _items[i].label,
-                      selected: i == index,
-                      badge: i == 0 ? unread : 0,
-                      ls: ls,
-                    ),
-                  ),
-                ),
+        // 只在导航条这一处做单层毛玻璃：模糊半径 16，低端机也能跑满 60 帧
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(31),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              decoration: BoxDecoration(
+                color: ls.surface.withValues(alpha: ls.isDark ? 0.74 : 0.8),
+                borderRadius: BorderRadius.circular(31),
+                border: Border.all(color: ls.line),
               ),
-          ],
+              child: Row(
+                children: [
+                  for (var i = 0; i < _items.length; i++)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChange(i),
+                        child: Center(
+                          child: _NavPill(
+                            icon: _items[i].icon,
+                            label: _items[i].label,
+                            selected: i == index,
+                            badge: i == 0 ? unread : 0,
+                            ls: ls,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -871,4 +885,58 @@ void showLsToast(BuildContext context, String message, {bool error = false}) {  
         ),
       ),
     );
+}
+
+/// 胶囊分段控件：主题这类「三选一」用它，比开关更直观
+class LsSegmented<T> extends StatelessWidget {
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  const LsSegmented({required this.options, required this.value, required this.onChanged, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: ls.surfaceAlt,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: ls.line),
+      ),
+      child: Row(
+        children: [
+          for (final (v, label) in options)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(v),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  decoration: BoxDecoration(
+                    color: v == value ? ls.surface : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: v == value
+                        ? [BoxShadow(color: Colors.black.withValues(alpha: ls.isDark ? 0.4 : 0.06), blurRadius: 6, offset: const Offset(0, 2))]
+                        : null,
+                  ),
+                  child: Center(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: v == value ? ls.accent : ls.textDim,
+                        fontSize: 12,
+                        fontWeight: v == value ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
