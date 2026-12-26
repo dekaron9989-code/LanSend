@@ -6,10 +6,10 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/linsend/chat_home.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
+import 'package:localsend_app/linsend/ls_bottom_bar.dart';
 import 'package:localsend_app/linsend/ls_receive_tab.dart';
 import 'package:localsend_app/linsend/ls_settings_tab.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
-import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
@@ -185,7 +185,7 @@ class _HomePageState extends State<HomePage> with Refena {
             bottomNavigationBar: sizingInformation.isMobile
                 ? AnimatedBuilder(
                     animation: ChatStore.instance,
-                    builder: (context, _) => LsNavBar(
+                    builder: (context, _) => LsBottomBar(
                       index: vm.currentTab.index,
                       unread: ChatStore.instance.unreadCount,
                       onChange: (index) => vm.changeTab(HomeTab.values[index]),
