@@ -190,6 +190,16 @@ pub struct Settings {
     pub always_on_top: bool,
     /// 开机自启
     pub auto_start: bool,
+    /// 文件校验：发送时算 SHA-256、接收时校验（协议 2.x 标准字段 sha256）
+    #[serde(default = "default_true")]
+    pub checksums: bool,
+    /// 启动时静默检查新版本
+    #[serde(default = "default_true")]
+    pub check_update: bool,
+}
+
+pub fn default_true() -> bool {
+    true
 }
 
 #[derive(Serialize, Clone, Debug, Default)]

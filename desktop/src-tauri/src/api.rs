@@ -222,6 +222,7 @@ async fn prepare_upload(
                 msg_id: msg_id.clone(),
                 target,
                 offset,
+                sha256: f.sha256.clone(),
             },
         );
     }
@@ -391,7 +392,7 @@ async fn upload(
     headers: axum::http::HeaderMap,
     body: Body,
 ) -> Response {
-    let (device_id, msg_id, target, expect_size, _name, file_offset) = {
+    let (device_id, msg_id, target, expect_size, _name, file_offset, expect_sha) = {
         let sessions = st.sessions.read().await;
         let Some(session) = sessions.get(&q.session_id) else {
             return StatusCode::FORBIDDEN.into_response();
@@ -409,6 +410,7 @@ async fn upload(
             file.size,
             file.name.clone(),
             file.offset,
+            file.sha256.clone(),
         )
     };
 
@@ -542,6 +544,50 @@ async fn upload(
 
     let _ = tokio::fs::rename(&tmp, &target).await;
     let _ = tokio::fs::remove_file(part_meta_path(&target)).await;
+
+    // SHA-256 校验（协议 2.x 标准字段 sha256）：对端给了校验和、且本机开着校验时，
+    // 落地后重算一遍；不一致就删文件并回 409，让发送端知道「内容坏了」而不是「传成功了」。
+    let verify_on = st.settings.read().await.checksums;
+    if verify_on {
+        if let Some(want) = expect_sha.clone().filter(|s| !s.trim().is_empty()) {
+            let path = target.clone();
+            let got = tokio::task::spawn_blocking(move || util::sha256_file(&path))
+                .await
+                .ok()
+                .and_then(|r| r.ok());
+            let ok = got
+                .as_deref()
+                .map(|g| g.eq_ignore_ascii_case(want.trim()))
+                .unwrap_or(false);
+            if !ok {
+                let _ = tokio::fs::remove_file(&target).await;
+                let fid = q.file_id.clone();
+                let got_s = got.clone().unwrap_or_default();
+                st.update_message(&device_id, &msg_id, |m| {
+                    if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                        f.status = "failed".into();
+                    }
+                    m.state = "failed".into();
+                    m.err = "文件校验失败（SHA-256 不一致，已删除）".into();
+                })
+                .await;
+                crate::debug_log(&format!(
+                    "checksum mismatch file={} want={} got={}",
+                    q.file_id, want, got_s
+                ));
+                return (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({
+                        "message": "checksum mismatch",
+                        "expected": want,
+                        "actual": got_s,
+                    })),
+                )
+                    .into_response();
+            }
+            crate::debug_log(&format!("checksum ok file={}", q.file_id));
+        }
+    }
 
     let fid = q.file_id.clone();
     let total_written = offset + written;

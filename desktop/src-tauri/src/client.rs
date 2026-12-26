@@ -238,7 +238,16 @@ pub async fn upload_file(
     }
     let resp = req.body(body).send().await?;
     if !resp.status().is_success() {
-        return Err(anyhow!("传输失败 ({})", resp.status()));
+        let code = resp.status();
+        let detail = resp.text().await.unwrap_or_default();
+        // 409 是对端「收到字节但算出来的 SHA-256 不一致」（我们和官方 1.19 都这么回）
+        if code.as_u16() == 409 || detail.contains("checksum") {
+            return Err(anyhow!("文件校验失败：对端 SHA-256 与本地不一致"));
+        }
+        if detail.trim().is_empty() {
+            return Err(anyhow!("传输失败 ({code})"));
+        }
+        return Err(anyhow!("传输失败 ({code}) {}", detail.trim()));
     }
     on_progress(size, size);
     Ok(())

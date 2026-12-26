@@ -7,6 +7,7 @@ mod discovery;
 mod model;
 mod state;
 mod tls;
+mod update;
 mod util;
 
 use std::collections::HashMap;
@@ -161,6 +162,12 @@ fn main() {
             cmd_set_always_on_top,
             cmd_set_autostart,
             cmd_regenerate_code,
+            cmd_set_checksums,
+            cmd_set_check_update,
+            update::cmd_check_update,
+            update::cmd_download_update,
+            update::cmd_install_update,
+            update::cmd_open_update_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LanSend");
@@ -402,6 +409,8 @@ fn load_settings(dir: &Path) -> Settings {
         code: util::rand_digits(6),
         always_on_top: false,
         auto_start: false,
+        checksums: true,
+        check_update: true,
     }
 }
 
@@ -635,6 +644,36 @@ async fn send_files_inner(
     // preview 只在「单条文字消息」时给：对端据此把它当聊天消息直接显示，不弹接收框。
     let single_preview = if entries.len() == 1 { preview } else { None };
 
+    // SHA-256 校验和（协议 2.x 的 sha256 字段）：开了「文件校验」就先算哈希，
+    // 对端（官方 LocalSend / 安卓端）能据此校验落地文件是否完好。
+    let mut hashes: HashMap<String, String> = HashMap::new();
+    let do_hash = st.settings.read().await.checksums;
+    if do_hash {
+        let jobs: Vec<(String, PathBuf)> = entries
+            .iter()
+            .map(|(fid, path, _size, _name)| (fid.clone(), path.clone()))
+            .collect();
+        let tasks = jobs.into_iter().map(|(fid, p)| async move {
+            let h = tokio::task::spawn_blocking(move || crate::util::sha256_file(&p))
+                .await
+                .ok()
+                .and_then(|r| r.ok());
+            (fid, h)
+        });
+        let mut hs = futures_util::stream::iter(tasks).buffer_unordered(3);
+        while let Some((fid, h)) = hs.next().await {
+            if let Some(h) = h {
+                hashes.insert(fid, h);
+            }
+        }
+        crate::debug_log(&format!(
+            "sha256 ready {}/{} for msg {}",
+            hashes.len(),
+            entries.len(),
+            msg_id
+        ));
+    }
+
     let mut req = PrepareUploadRequest {
         info: st.info_snapshot().await,
         files: HashMap::new(),
@@ -647,7 +686,7 @@ async fn send_files_inner(
                 file_name: name.clone(),
                 size: *size,
                 file_type: Some(file_type_of(name)),
-                sha256: None,
+                sha256: hashes.get(fid).cloned(),
                 preview: single_preview.clone(),
                 metadata: None,
             },
@@ -1074,6 +1113,27 @@ async fn cmd_set_pin(state: State<'_, Arc<AppState>>, pin: String) -> Result<Str
         if pin.is_empty() { "off" } else { "on" }
     ));
     Ok(pin)
+}
+
+#[tauri::command]
+async fn cmd_set_checksums(state: State<'_, Arc<AppState>>, on: bool) -> Result<bool, String> {
+    {
+        let mut s = state.settings.write().await;
+        s.checksums = on;
+    }
+    state.save_settings().await;
+    debug_log(&format!("checksums={on}"));
+    Ok(on)
+}
+
+#[tauri::command]
+async fn cmd_set_check_update(state: State<'_, Arc<AppState>>, on: bool) -> Result<bool, String> {
+    {
+        let mut s = state.settings.write().await;
+        s.check_update = on;
+    }
+    state.save_settings().await;
+    Ok(on)
 }
 
 #[tauri::command]

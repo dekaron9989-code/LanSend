@@ -11,6 +11,7 @@ import type {
   ScanProgress,
   SelfView,
   Settings,
+  UpdateInfo,
 } from "../types";
 import { api, events, humanSize, timeLabel } from "../bridge";
 import {
@@ -837,6 +838,8 @@ export function SettingsModal({
   onOpenDir,
   onToggleAlwaysOnTop,
   onToggleAutostart,
+  onToggleChecksums,
+  onToggleCheckUpdate,
   onRegenerateCode,
 }: {
   isOpen: boolean;
@@ -853,12 +856,84 @@ export function SettingsModal({
   onOpenDir: () => void;
   onToggleAlwaysOnTop: (v: boolean) => void;
   onToggleAutostart: (v: boolean) => void;
+  onToggleChecksums: (v: boolean) => void;
+  onToggleCheckUpdate: (v: boolean) => void;
   onRegenerateCode: () => void;
 }) {
   const [alias, setAlias] = useState(settings?.alias ?? "");
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState("");
   const [pinDraft, setPinDraft] = useState(settings?.pin ?? "");
+
+  /* ---------------------------------------------------------- 版本更新状态 */
+  const [upd, setUpd] = useState<UpdateInfo | null>(null);
+  const [updPhase, setUpdPhase] = useState<
+    "idle" | "checking" | "latest" | "found" | "downloading" | "ready" | "error"
+  >("idle");
+  const [updPct, setUpdPct] = useState(0);
+  const [updMsg, setUpdMsg] = useState("");
+  const [updPath, setUpdPath] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let gone = false;
+    const un = events.onUpdateProgress((p) => {
+      if (gone) return;
+      const pct = p.total > 0 ? Math.min(100, Math.round((p.received / p.total) * 100)) : 0;
+      setUpdPct(pct);
+    });
+    return () => {
+      gone = true;
+      void un.then((f) => f());
+    };
+  }, [isOpen]);
+
+  const runCheck = async (silent = false) => {
+    setUpdPhase("checking");
+    setUpdMsg("");
+    try {
+      const r = await api.checkUpdate();
+      setUpd(r);
+      if (r.hasUpdate) setUpdPhase("found");
+      else if (r.error && !silent) {
+        setUpdPhase("error");
+        setUpdMsg(r.error);
+      } else setUpdPhase("latest");
+    } catch (e) {
+      setUpdPhase("error");
+      setUpdMsg(String(e));
+    }
+  };
+
+  // 打开设置面板时：开着「启动检查更新」且还没查过，就后台静默查一次
+  useEffect(() => {
+    if (isOpen && settings?.checkUpdate && updPhase === "idle") void runCheck(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, settings?.checkUpdate]);
+
+  const runDownload = async () => {
+    if (!upd?.assetUrl) return;
+    setUpdPhase("downloading");
+    setUpdPct(0);
+    setUpdMsg("");
+    try {
+      const p = await api.downloadUpdate(upd.assetUrl, upd.assetName);
+      setUpdPath(p);
+      setUpdPhase("ready");
+    } catch (e) {
+      setUpdPhase("error");
+      setUpdMsg(String(e));
+    }
+  };
+
+  const runInstall = async () => {
+    if (!updPath) return;
+    try {
+      await api.installUpdate(updPath);
+    } catch (e) {
+      setUpdMsg(String(e));
+    }
+  };
 
   useEffect(() => {
     setPinDraft(settings?.pin ?? "");
@@ -1055,6 +1130,34 @@ export function SettingsModal({
           <button
             type="button"
             role="switch"
+            aria-checked={!!settings?.checksums}
+            onClick={() => onToggleChecksums(!settings?.checksums)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">文件校验（SHA-256）</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">
+                发送时算校验和、接收时核对，坏文件不会被当成好的收下
+              </div>
+            </div>
+            <Toggle checked={!!settings?.checksums} />
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!settings?.checkUpdate}
+            onClick={() => onToggleCheckUpdate(!settings?.checkUpdate)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">启动时检查更新</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">只看 GitHub Release，不传任何设备信息</div>
+            </div>
+            <Toggle checked={!!settings?.checkUpdate} />
+          </button>
+          <button
+            type="button"
+            role="switch"
             aria-checked={theme === "dark"}
             onClick={onToggleTheme}
             className="w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-b-[14px] transition-colors hover:bg-accent-soft/40"
@@ -1092,6 +1195,68 @@ export function SettingsModal({
               </Tooltip>
             </div>
           </div>
+        </div>
+
+        <div className="mt-4 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[13px] text-ink">版本更新</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">
+                {updPhase === "checking"
+                  ? "正在向 GitHub 查询最新版本…"
+                  : updPhase === "downloading"
+                  ? `正在下载 ${upd?.assetName || "安装包"} · ${updPct}%`
+                  : updPhase === "ready"
+                  ? "安装包已下载，点击右侧「安装」会静默升级并自动重启"
+                  : updPhase === "found"
+                  ? `有新版 v${upd?.latest}（当前 v${upd?.current || version}）`
+                  : updPhase === "latest"
+                  ? `已是最新版本 v${version}`
+                  : updPhase === "error"
+                  ? `检查失败：${updMsg || "网络不通"}`
+                  : "当前版本 v" + (version || "—")}
+              </div>
+            </div>
+            <div className="shrink-0">
+              {updPhase === "downloading" ? (
+                <span className="num text-[13px] text-accent font-medium">{updPct}%</span>
+              ) : updPhase === "ready" ? (
+                <Button size="sm" className="grad grad-ink shadow-glow text-[13px]" onPress={runInstall}>
+                  安装并重启
+                </Button>
+              ) : updPhase === "found" ? (
+                <Button size="sm" className="grad grad-ink shadow-glow text-[13px]" onPress={runDownload}>
+                  下载更新
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="flat"
+                  className="bg-surface text-ink-soft shadow-hair text-[13px] data-[hover=true]:text-accent"
+                  isLoading={updPhase === "checking"}
+                  onPress={() => void runCheck(false)}
+                >
+                  {updPhase === "error" ? "重试" : "检查更新"}
+                </Button>
+              )}
+            </div>
+          </div>
+          {updPhase === "downloading" && (
+            <div className="mt-2 h-1.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] overflow-hidden">
+              <div
+                className="h-full rounded-full grad"
+                style={{ width: `${updPct}%`, transition: "width 180ms linear" }}
+              />
+            </div>
+          )}
+          {updPhase === "found" && !!upd?.notes && (
+            <div className="mt-2 max-h-[92px] overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-ink-mute">
+              {upd.notes.slice(0, 600)}
+            </div>
+          )}
+          {updPhase === "error" && !!updMsg && (
+            <div className="mt-1.5 text-[11px] text-ink-mute break-all">{updMsg.slice(0, 200)}</div>
+          )}
         </div>
 
         <div className="mt-4 rounded-[14px] bg-raised ring-1 ring-warning/25 px-3.5 py-3 text-[11.5px] leading-relaxed text-[color:var(--ink-2)]">

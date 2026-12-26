@@ -415,6 +415,32 @@ export default function App() {
     [notify]
   );
 
+  const toggleChecksums = useCallback(
+    async (v: boolean) => {
+      try {
+        const on = await api.setChecksums(v);
+        setSettings((s) => (s ? { ...s, checksums: on } : s));
+        notify(on ? "已开启文件校验（SHA-256）" : "已关闭文件校验", "ok");
+      } catch (e) {
+        notify(String(e), "err");
+      }
+    },
+    [notify]
+  );
+
+  const toggleCheckUpdate = useCallback(
+    async (v: boolean) => {
+      try {
+        const on = await api.setCheckUpdate(v);
+        setSettings((s) => (s ? { ...s, checkUpdate: on } : s));
+        notify(on ? "启动时会检查新版本" : "已关闭启动检查更新", "ok");
+      } catch (e) {
+        notify(String(e), "err");
+      }
+    },
+    [notify]
+  );
+
   const regenerateCode = useCallback(async () => {
     const view = await api.regenerateCode().catch((e) => {
       notify(String(e), "err");
@@ -519,6 +545,8 @@ export default function App() {
         onOpenDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
         onToggleAlwaysOnTop={toggleAlwaysOnTop}
         onToggleAutostart={toggleAutostart}
+        onToggleChecksums={toggleChecksums}
+        onToggleCheckUpdate={toggleCheckUpdate}
         onRegenerateCode={regenerateCode}
       />
       <IncomingModal request={incoming} onAnswer={answer} />

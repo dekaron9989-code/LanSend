@@ -51,6 +51,10 @@ export type Settings = {
   code: string;
   alwaysOnTop: boolean;
   autoStart: boolean;
+  /** 发送算 SHA-256、接收校验 */
+  checksums: boolean;
+  /** 启动时静默检查新版本 */
+  checkUpdate: boolean;
 };
 
 export type SelfView = {
@@ -103,3 +107,18 @@ export type ScanProgress = {
 
 export type DiagStep = { name: string; ok: boolean; detail: string };
 export type Diagnosis = { steps: DiagStep[]; hint: string };
+
+/** 自动更新：GitHub Release 检查结果 */
+export type UpdateInfo = {
+  current: string;
+  latest: string;
+  hasUpdate: boolean;
+  notes: string;
+  assetName: string;
+  assetUrl: string;
+  size: number;
+  source: string;
+  error: string;
+};
+
+export type UpdateProgress = { received: number; total: number };

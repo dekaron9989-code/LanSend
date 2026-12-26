@@ -18,12 +18,25 @@ pub struct SessionFile {
     pub target: PathBuf,
     /// 断点续传起点（已有 .part 的字节数）
     pub offset: u64,
+    /// 发送端声明的 SHA-256（协议 2.x 标准字段 sha256），None 表示对端没算校验和
+    pub sha256: Option<String>,
 }
 
 pub struct Session {
     pub device_id: String,
     pub device_alias: String,
     pub files: HashMap<String, SessionFile>,
+}
+
+/// 文件列表的整体百分比（给日志用）
+fn state_for_log(files: &[MsgFile]) -> u64 {
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    let done: u64 = files.iter().map(|f| f.transferred.min(f.size)).sum();
+    if total > 0 {
+        (done * 100 / total).min(100)
+    } else {
+        0
+    }
 }
 
 pub struct ClipRuntime {
@@ -211,6 +224,7 @@ impl AppState {
                 list.push(msg.clone());
             }
         }
+        self.sync_taskbar(&msg);
         self.emit("message", msg);
         self.schedule_save();
     }
@@ -230,8 +244,62 @@ impl AppState {
             }
         };
         if let Some(msg) = updated {
+            self.sync_taskbar(&msg);
             self.emit("message", msg);
             self.schedule_save();
+        }
+    }
+
+    /// 把一条文件消息的整体进度映射到任务栏进度条（Windows 任务栏 / 兼容平台的 Dock）。
+    /// 只在有文件、且处于传输态时显示；结束（done/failed）立刻隐藏。
+    pub fn sync_taskbar(&self, msg: &Message) {
+        use tauri::window::{ProgressBarState, ProgressBarStatus};
+        use tauri::Manager;
+        if msg.files.is_empty() {
+            return;
+        }
+        let Some(win) = self.app.get_webview_window("main") else {
+            return;
+        };
+        let transfer: bool = matches!(msg.state.as_str(), "sending" | "receiving" | "offered");
+        let state = if transfer {
+            let total: u64 = msg.files.iter().map(|f| f.size).sum();
+            let done: u64 = msg.files.iter().map(|f| f.transferred.min(f.size)).sum();
+            let pct = if total > 0 { (done * 100 / total).min(100) } else { 0 };
+            ProgressBarState {
+                status: Some(ProgressBarStatus::Normal),
+                progress: Some(pct),
+            }
+        } else {
+            let status = if msg.state == "failed" {
+                ProgressBarStatus::Error
+            } else {
+                ProgressBarStatus::None
+            };
+            ProgressBarState {
+                status: Some(status),
+                progress: None,
+            }
+        };
+        let _ = win.set_progress_bar(state);
+        if transfer {
+            let pct = state_for_log(&msg.files);
+            if pct % 10 == 0 {
+                crate::debug_log(&format!("taskbar pct={pct} state={}", msg.state));
+            }
+        }
+        // 失败态闪一下就收掉，别让红条一直挂着
+        if msg.state == "failed" {
+            let app = self.app.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(4000)).await;
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_progress_bar(ProgressBarState {
+                        status: Some(ProgressBarStatus::None),
+                        progress: None,
+                    });
+                }
+            });
         }
     }
 

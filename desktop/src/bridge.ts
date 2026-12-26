@@ -9,6 +9,8 @@ import type {
   ScanProgress,
   SelfView,
   Snapshot,
+  UpdateInfo,
+  UpdateProgress,
 } from "./types";
 
 /** 统一入口：任何 invoke 失败都回报给后端日志，便于排查（不影响原有错误抛出） */
@@ -62,6 +64,15 @@ export const api = {
   setAlwaysOnTop: (enabled: boolean) => call<boolean>("cmd_set_always_on_top", { enabled }),
   setAutostart: (enabled: boolean) => call<boolean>("cmd_set_autostart", { enabled }),
   regenerateCode: () => call<SelfView>("cmd_regenerate_code"),
+  /** 文件校验开关（SHA-256） */
+  setChecksums: (on: boolean) => call<boolean>("cmd_set_checksums", { on }),
+  /** 启动时自动检查更新 */
+  setCheckUpdate: (on: boolean) => call<boolean>("cmd_set_check_update", { on }),
+  checkUpdate: () => call<UpdateInfo>("cmd_check_update"),
+  downloadUpdate: (url: string, name: string) =>
+    call<string>("cmd_download_update", { url, name }),
+  installUpdate: (path: string) => call<void>("cmd_install_update", { path }),
+  openUpdateDir: (path: string) => call<void>("cmd_open_update_dir", { path }),
 };
 
 export const events = {
@@ -77,6 +88,8 @@ export const events = {
     listen<SelfView>("me", (e) => cb(e.payload)) as Promise<UnlistenFn>,
   onScan: (cb: (p: ScanProgress) => void) =>
     listen<ScanProgress>("scan", (e) => cb(e.payload)) as Promise<UnlistenFn>,
+  onUpdateProgress: (cb: (p: UpdateProgress) => void) =>
+    listen<UpdateProgress>("update-progress", (e) => cb(e.payload)) as Promise<UnlistenFn>,
 };
 
 /** 十进制单位（1 KB = 1000 B），跟 Windows 资源管理器、手机上的显示一致 */
