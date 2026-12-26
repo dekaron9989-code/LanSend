@@ -169,7 +169,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
               Container(
                 width: 46,
                 height: 46,
-                decoration: BoxDecoration(gradient: Ls.primaryGradient, borderRadius: BorderRadius.circular(15)),
+                decoration: BoxDecoration(gradient: ls.grad, borderRadius: BorderRadius.circular(15)),
                 child: const Icon(Icons.download_rounded, color: Colors.white, size: 24),
               ),
               const SizedBox(width: 12),
