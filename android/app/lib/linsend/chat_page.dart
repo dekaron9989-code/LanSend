@@ -418,12 +418,20 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                         itemCount: messages.length,
                         itemBuilder: (context, index) {
                           final m = messages[index];
-                          return _Bubble(
-                            message: m,
-                            ls: ls,
-                            onRetry: () => _resend(m),
-                            onOpen: () => _openReceived(m),
-                            onCopy: () => _copyText(m),
+                          // ④ 会话页细节：间隔超过 5 分钟就插一条时间分隔
+                          final prev = index == 0 ? null : messages[index - 1];
+                          final showTime = prev == null || m.time.difference(prev.time).inMinutes >= 5;
+                          return Column(
+                            children: [
+                              if (showTime) _TimeDivider(time: m.time, ls: ls),
+                              _Bubble(
+                                message: m,
+                                ls: ls,
+                                onRetry: () => _resend(m),
+                                onOpen: () => _openReceived(m),
+                                onCopy: () => _copyText(m),
+                              ),
+                            ],
                           );
                         },
                       ),
@@ -550,6 +558,39 @@ class _EmptyHint extends StatelessWidget {
               style: TextStyle(color: ls.textDim, fontSize: 12.5, height: 1.6),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TimeDivider extends StatelessWidget {
+  final DateTime time;
+  final LsColor ls;
+
+  const _TimeDivider({required this.time, required this.ls});
+
+  String get _label {
+    final now = DateTime.now();
+    final hm = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(time.year, time.month, time.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return hm;
+    if (diff == 1) return '昨天 $hm';
+    if (time.year == now.year) return '${time.month}月${time.day}日 $hm';
+    return '${time.year}/${time.month}/${time.day} $hm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(color: ls.surfaceAlt, borderRadius: BorderRadius.circular(999)),
+          child: Text(_label, style: TextStyle(color: ls.textDim, fontSize: 10.5, fontWeight: FontWeight.w500)),
         ),
       ),
     );
