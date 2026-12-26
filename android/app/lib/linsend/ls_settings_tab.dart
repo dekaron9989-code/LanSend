@@ -314,7 +314,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'LanSend 1.4.0 · 与 LocalSend 协议互通',
+              'LanSend 1.4.1 · 与 LocalSend 协议互通',
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
