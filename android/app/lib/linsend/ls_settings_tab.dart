@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
@@ -123,6 +124,16 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       Text('本机地址', style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
                       const Spacer(),
                       LsChip(label: settings.https ? 'HTTPS' : 'HTTP', color: ls.accent),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          final ip = context.ref.read(localIpProvider).localIps.firstOrNull ?? '';
+                          Clipboard.setData(ClipboardData(text: '$ip:${settings.port}'));
+                          showLsToast(context, '已复制本机地址');
+                        },
+                        child: Icon(Icons.copy_rounded, size: 16, color: ls.textDim),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -135,28 +146,50 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片三：外观与传输
-          LsSectionHeader(title: '外观与传输'),
+          // 卡片三：外观（主题三选一）
+          LsSectionHeader(title: '外观'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.palette_outlined, size: 15, color: ls.textDim),
+                      const SizedBox(width: 6),
+                      Text('主题', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      Text(
+                        settings.theme == ThemeMode.system ? '跟随系统' : (settings.theme == ThemeMode.dark ? '深色' : '浅色'),
+                        style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  LsSegmented<ThemeMode>(
+                    value: settings.theme,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setTheme(v),
+                    options: const [
+                      (ThemeMode.system, '跟随系统'),
+                      (ThemeMode.light, '浅色'),
+                      (ThemeMode.dark, '深色'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片四：传输
+          LsSectionHeader(title: '传输'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
             child: LsCard(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Column(
                 children: [
-                  LsSwitchRow(
-                    title: '深色模式',
-                    subtitle: settings.theme == ThemeMode.system ? '当前跟随系统' : '手动指定深浅色',
-                    icon: Icons.dark_mode_outlined,
-                    value: settings.theme == ThemeMode.dark,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setTheme(v ? ThemeMode.dark : ThemeMode.light),
-                  ),
-                  LsSwitchRow(
-                    title: '加密传输（HTTPS）',
-                    subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
-                    icon: Icons.lock_outline_rounded,
-                    value: settings.https,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
-                  ),
                   LsSwitchRow(
                     title: '文件校验（SHA-256）',
                     subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',
@@ -167,6 +200,13 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       context.ref.notifier(settingsProvider).setVerifyChecksums(v);
                       showLsToast(context, v ? '已开启文件校验' : '已关闭文件校验');
                     },
+                  ),
+                  LsSwitchRow(
+                    title: '加密传输（HTTPS）',
+                    subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
+                    icon: Icons.lock_outline_rounded,
+                    value: settings.https,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
                   ),
                   LsSwitchRow(
                     title: '完成即保存到历史',
@@ -246,7 +286,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'LanSend 1.2.0 · 与 LocalSend 协议互通',
+              'LanSend 1.3.0 · 与 LocalSend 协议互通',
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
