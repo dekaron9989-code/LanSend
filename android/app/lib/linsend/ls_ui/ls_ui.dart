@@ -28,8 +28,8 @@ class Ls {
   /// 页面左右安全边距
   static const double pagePad = 16;
 
-  /// 悬浮导航条占位高度（页面底部要留白，避免被盖住）
-  static const double navSpace = 96;
+  /// 底部栏占位高度：传输时是「坞 + 导航行」，按最高态留白，避免内容被盖住
+  static const double navSpace = 152;
 
   static LinearGradient get primaryGradient => const LinearGradient(
         colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
@@ -565,18 +565,28 @@ class LsListTile extends StatelessWidget {
   }
 }
 
-/// 悬浮胶囊导航：三项（会话 / 接收 / 设置）
+/// 悬浮胶囊导航：紧凑文字行（会话 / 接收 / 设置），选中项用强调色加粗。
+/// 只做文字不做图标块，是第二版稿子的形态：底栏安静，把重量留给内容。
 class LsNavBar extends StatelessWidget {
   final int index;
   final ValueChanged<int> onChange;
   final int unread;
 
-  const LsNavBar({required this.index, required this.onChange, this.unread = 0, super.key});
+  /// 传输坞叠在它上面时传 [EdgeInsets.zero]，避免底部留白重复计算
+  final EdgeInsetsGeometry? padding;
+
+  const LsNavBar({
+    required this.index,
+    required this.onChange,
+    this.unread = 0,
+    this.padding,
+    super.key,
+  });
 
   static const _items = [
-    (icon: Icons.forum_rounded, label: '会话'),
-    (icon: Icons.download_rounded, label: '接收'),
-    (icon: Icons.tune_rounded, label: '设置'),
+    (label: '会话', tab: 0),
+    (label: '接收', tab: 1),
+    (label: '设置', tab: 2),
   ];
 
   @override
@@ -584,64 +594,59 @@ class LsNavBar extends StatelessWidget {
     final ls = LsColor.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
-      padding: EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, bottom > 0 ? 8 : 12),
-      color: Colors.transparent,
-      // 高度含「选中项抬起」需要的头顶空间，条本身从 top:8 开始
+      padding: padding ?? EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, bottom > 0 ? 8 : 14),
       child: SizedBox(
-        height: 70,
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 8,
-              bottom: 0,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(31),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: ls.isDark ? 0.45 : 0.08),
-                      blurRadius: 22,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                // 只在导航条这一处做单层毛玻璃：模糊半径 16，低端机也能跑满 60 帧
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(31),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: ls.glass,
-                        borderRadius: BorderRadius.circular(31),
-                        border: Border.all(color: ls.line),
-                      ),
-                    ),
-                  ),
-                ),
+        height: 46,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(23),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Container(
+              decoration: BoxDecoration(
+                color: ls.glass,
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(color: ls.line),
               ),
-            ),
-            Positioned.fill(
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   for (var i = 0; i < _items.length; i++)
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => onChange(i),
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Center(
-                            child: _NavPill(
-                              icon: _items[i].icon,
-                              label: _items[i].label,
-                              selected: i == index,
-                              badge: i == 0 ? unread : 0,
-                              ls: ls,
-                            ),
+                        child: Center(
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Text(
+                                _items[i].label,
+                                style: TextStyle(
+                                  color: i == index ? ls.accent : ls.textDim,
+                                  fontSize: 13.5,
+                                  fontWeight: i == index ? FontWeight.w700 : FontWeight.w500,
+                                  height: 1.2,
+                                ),
+                              ),
+                              if (i == 0 && unread > 0)
+                                Positioned(
+                                  right: -10,
+                                  top: -4,
+                                  child: Container(
+                                    constraints: const BoxConstraints(minWidth: 15),
+                                    height: 15,
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      unread > 99 ? '99+' : '$unread',
+                                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700, height: 1),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -649,85 +654,15 @@ class LsNavBar extends StatelessWidget {
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _NavPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final int badge;
-  final LsColor ls;
-
-  const _NavPill({required this.icon, required this.label, required this.selected, required this.badge, required this.ls});
-
-  @override
-  Widget build(BuildContext context) {
-    // 选中态靠「抬起 + 白底 + 阴影」表达，不填充渐变：深浅主题下都稳，也完全不闪
-    final fg = selected ? ls.accent : ls.textDim;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOut,
-          transform: Matrix4.translationValues(0, selected ? -8 : 0, 0),
-          padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? ls.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? ls.line : Colors.transparent),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.12),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 19, color: fg),
-              if (selected) ...[
-                const SizedBox(width: 6),
-                Text(label, style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w700, height: 1.2)),
-              ],
-            ],
-          ),
-        ),
-        if (badge > 0)
-          Positioned(
-            right: 2,
-            top: -2,
-            child: Container(
-              constraints: const BoxConstraints(minWidth: 16),
-              height: 16,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEF4444),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: ls.surface, width: 1.5),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                badge > 99 ? '99+' : '$badge',
-                style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, height: 1),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// 传输态底部栏：导航临时让位给正在进行的任务（进度环 + 文件名 + 速度/剩余 + 取消）
+/// 传输态任务坞：顶部一条渐变细进度线 + 玻璃胶囊（进度环 / 文件名 / 速度与剩余 / 取消）。
+/// 只负责坞本身，底部导航行由调用方（LsBottomBar）接在下面。
 class LsTaskDock extends StatelessWidget {
   final String title;
   final String subtitle;
@@ -745,99 +680,118 @@ class LsTaskDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final pct = (progress.clamp(0.0, 1.0) * 100).round();
-    return Container(
-      padding: EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, bottom > 0 ? 8 : 12),
-      color: Colors.transparent,
-      child: Container(
-        height: 70,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(31),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.1),
-              blurRadius: 22,
-              offset: const Offset(0, 8),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 细进度线：整宽，跟着真实进度走
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: SizedBox(
+            height: 3,
+            child: Stack(
+              children: [
+                Container(color: ls.surfaceAlt),
+                FractionallySizedBox(
+                  widthFactor: progress.clamp(0.0, 1.0),
+                  child: Container(
+                    decoration: BoxDecoration(gradient: ls.grad, borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(31),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: Container(
-              decoration: BoxDecoration(
-                color: ls.glass,
-                borderRadius: BorderRadius.circular(31),
-                border: Border.all(color: ls.line),
+        const SizedBox(height: 8),
+        Container(
+          height: 70,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.1),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: CircularProgressIndicator(
-                            value: progress.clamp(0.0, 1.0),
-                            strokeWidth: 3.5,
-                            backgroundColor: ls.surfaceAlt,
-                            valueColor: AlwaysStoppedAnimation(ls.accent),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(30),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: ls.glass,
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: ls.line),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: CircularProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              strokeWidth: 3.5,
+                              backgroundColor: ls.surfaceAlt,
+                              valueColor: AlwaysStoppedAnimation(ls.accent),
+                            ),
                           ),
-                        ),
-                        Text('$pct', style: TextStyle(color: ls.text, fontSize: 11, fontWeight: FontWeight.w700, height: 1)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600, height: 1.2),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.2),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onCancel,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: ls.surfaceAlt,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: ls.line),
+                          Text('$pct', style: TextStyle(color: ls.text, fontSize: 11.5, fontWeight: FontWeight.w700, height: 1)),
+                        ],
                       ),
-                      child: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.2),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onCancel,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: ls.surfaceAlt,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: ls.line),
+                        ),
+                        child: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
