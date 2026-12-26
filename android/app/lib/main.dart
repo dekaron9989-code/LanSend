@@ -4,6 +4,8 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/init_error.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/linsend/ls_skin_provider.dart';
+import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
@@ -59,6 +61,7 @@ class LocalSendApp extends StatelessWidget {
     );
     final dynamicColors = ref.watch(dynamicColorsProvider);
     final isTv = ref.watch(tvProvider);
+    final skin = ref.watch(lsSkinProvider);
     return TrayWatcher(
       child: WindowWatcher(
         child: LifeCycleWatcher(
@@ -92,8 +95,8 @@ class LocalSendApp extends StatelessWidget {
               supportedLocales: AppLocaleUtils.supportedLocales,
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
               debugShowCheckedModeBanner: false,
-              theme: getTheme(colorMode, customColor, Brightness.light, dynamicColors, isTv: isTv),
-              darkTheme: getTheme(colorMode, customColor, Brightness.dark, dynamicColors, isTv: isTv),
+              theme: _withSkin(getTheme(colorMode, customColor, Brightness.light, dynamicColors, isTv: isTv), LsColor.paletteOf(skin, Brightness.light)),
+              darkTheme: _withSkin(getTheme(colorMode, customColor, Brightness.dark, dynamicColors, isTv: isTv), LsColor.paletteOf(skin, Brightness.dark)),
               themeMode: colorMode == ColorMode.oled ? ThemeMode.dark : themeMode,
               builder: (context, child) => WindowBrightnessWatcher(child: TvTextFieldShortcuts(child: child!)),
               navigatorKey: context.read(navigationProvider).key,
@@ -108,5 +111,11 @@ class LocalSendApp extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 把当前主题包挂到 ThemeData 的扩展上，`LsColor.of(context)` 直接读它，
+  /// 这样换配色不需要每个页面改颜色。
+  static ThemeData _withSkin(ThemeData base, LsColor color) {
+    return base.copyWith(extensions: [LsTheme(color: color)]);
   }
 }
