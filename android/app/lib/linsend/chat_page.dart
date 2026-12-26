@@ -13,9 +13,11 @@ import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/open_file.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/model/session_status.dart';
@@ -27,7 +29,10 @@ class LinsendChatPage extends StatefulWidget {
   final Device? device;
   final ChatPeer peer;
 
-  const LinsendChatPage({required this.device, required this.peer, super.key});
+  /// 系统「分享到 LanSend」进来的文件：进来就自动发一次
+  final List<CrossFile> sharedFiles;
+
+  const LinsendChatPage({required this.device, required this.peer, this.sharedFiles = const [], super.key});
 
   @override
   State<LinsendChatPage> createState() => _LinsendChatPageState();
@@ -47,7 +52,38 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     ChatStore.instance.load();
     ChatStore.instance.markRead(_fp);
     ChatStore.instance.addListener(_onStoreChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottom();
+      if (widget.sharedFiles.isNotEmpty) _sendShared(widget.sharedFiles);
+    });
+  }
+
+  /// 分享进来的文件：直接按「选好的文件」走一次发送
+  Future<void> _sendShared(List<CrossFile> files) async {
+    if (widget.device == null || !_online) {
+      showLsToast(context, '设备不在线，先重新连接再发这些文件', error: true);
+      return;
+    }
+    final now = DateTime.now();
+    final bubbles = <ChatMessage>[];
+    for (var i = 0; i < files.length; i++) {
+      final f = files[i];
+      final bubble = ChatMessage(
+        id: '${now.microsecondsSinceEpoch}-s$i',
+        peerFingerprint: _fp,
+        outgoing: true,
+        kind: ChatMessageKind.file,
+        fileName: f.name,
+        fileSize: f.size,
+        localPath: f.path,
+        time: now.add(Duration(milliseconds: i)),
+        status: ChatMessageStatus.sending,
+      );
+      ChatStore.instance.addMessage(bubble);
+      bubbles.add(bubble);
+    }
+    _afterAdd();
+    await _send(files, bubbles);
   }
 
   @override
@@ -283,7 +319,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   Future<void> _openReceived(ChatMessage message) async {
-    final resolved = await resolveOpenablePath(
+    var resolved = await resolveOpenablePath(
       message.localPath,
       fileName: message.fileName,
       searchDirs: [
@@ -291,6 +327,16 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
         await getDefaultDestinationDirectory(),
       ],
     );
+    // 目标目录是 SAF（content://…/tree/…）时，旧路径会失效：
+    // 直接按文件名在目录里把当前的 document URI 找回来再打开。
+    if ((resolved == null || !resolved.startsWith('content://')) && checkPlatform([TargetPlatform.android])) {
+      final dest = context.ref.read(settingsProvider).destination ?? '';
+      final name = message.fileName;
+      if (dest.startsWith('content://') && name != null && resolved == null) {
+        final uri = await android_channel.findSafFileUri(directoryUri: dest, fileName: name);
+        if (uri != null) resolved = uri;
+      }
+    }
     if (resolved == null) {
       if (mounted) {
         showLsToast(context, '文件已不在这个位置（可能被移动或删除）', error: true);
@@ -528,8 +574,7 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final out = message.outgoing;
-    final radius = BorderRadius.only(
-      topLeft: const Radius.circular(16),
+    final radius = BorderRadius.only(      topLeft: const Radius.circular(16),
       topRight: const Radius.circular(16),
       bottomLeft: Radius.circular(out ? 16 : 5),
       bottomRight: Radius.circular(out ? 5 : 16),
@@ -545,7 +590,25 @@ class _Bubble extends StatelessWidget {
           )
         : GestureDetector(
             onTap: out ? null : onOpen,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_isImage) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(
+                      File(message.localPath!),
+                      width: 190,
+                      height: 190 * 0.72,
+                      fit: BoxFit.cover,
+                      cacheWidth: 640,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
@@ -610,6 +673,8 @@ class _Bubble extends StatelessWidget {
                     ],
                   ),
                 ),
+                  ],
+                ),
               ],
             ),
           );
@@ -649,6 +714,13 @@ class _Bubble extends StatelessWidget {
                 if (out) ...[
                   const SizedBox(width: 5),
                   GestureDetector(onTap: message.status == ChatMessageStatus.failed ? onRetry : null, child: _statusIcon(message.status)),
+                  if (message.status == ChatMessageStatus.done) ...[
+                    const SizedBox(width: 3),
+                    Text(
+                      message.kind == ChatMessageKind.file ? '已接收' : '已送达',
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 10.5, height: 1.2),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -675,6 +747,18 @@ class _Bubble extends StatelessWidget {
           child: const Icon(Icons.priority_high_rounded, size: 11, color: Colors.white),
         );
     }
+  }
+
+  /// 本地已经落盘的图片才做缩略图，其余仍走文件气泡
+  bool get _isImage {
+    if (message.kind != ChatMessageKind.file || message.localPath == null) return false;
+    final name = (message.fileName ?? message.localPath ?? '').toLowerCase();
+    return name.endsWith('.png') ||
+        name.endsWith('.jpg') ||
+        name.endsWith('.jpeg') ||
+        name.endsWith('.webp') ||
+        name.endsWith('.gif') ||
+        name.endsWith('.bmp');
   }
 
   static String _hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

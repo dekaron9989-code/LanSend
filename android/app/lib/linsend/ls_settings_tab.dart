@@ -1,9 +1,11 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
+import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -105,7 +107,35 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片二：外观与传输
+          // 卡片二：本机地址（大号，照着念给对方就能连）
+          LsSectionHeader(title: '本机连接信息'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.lan_outlined, size: 15, color: ls.textDim),
+                      const SizedBox(width: 6),
+                      Text('本机地址', style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      LsChip(label: settings.https ? 'HTTPS' : 'HTTP', color: ls.accent),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  LsBigValue(
+                    value: '${context.ref.watch(localIpProvider).localIps.firstOrNull ?? "—"}:${settings.port}',
+                    caption: '对方搜不到你时，在「手动连接」里填这串地址',
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片三：外观与传输
           LsSectionHeader(title: '外观与传输'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -126,6 +156,17 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     icon: Icons.lock_outline_rounded,
                     value: settings.https,
                     onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
+                  ),
+                  LsSwitchRow(
+                    title: '文件校验（SHA-256）',
+                    subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',
+                    icon: Icons.verified_outlined,
+                    value: settings.createChecksums && settings.verifyChecksums,
+                    onChanged: (v) {
+                      context.ref.notifier(settingsProvider).setCreateChecksums(v);
+                      context.ref.notifier(settingsProvider).setVerifyChecksums(v);
+                      showLsToast(context, v ? '已开启文件校验' : '已关闭文件校验');
+                    },
                   ),
                   LsSwitchRow(
                     title: '完成即保存到历史',
@@ -205,7 +246,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'LanSend 1.1.0 · 与 LocalSend 协议互通',
+              'LanSend 1.2.0 · 与 LocalSend 协议互通',
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),

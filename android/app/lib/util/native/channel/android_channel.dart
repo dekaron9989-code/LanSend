@@ -88,6 +88,23 @@ Future<void> openGallery() async {
   await _methodChannel.invokeMethod('openGallery');
 }
 
+/// 在 SAF 目录里按文件名找当前的 document URI（最多往下翻 3 层）。
+/// 找不到或不是 Android 时返回 null。
+Future<String?> findSafFileUri({
+  required String directoryUri,
+  required String fileName,
+}) async {
+  try {
+    return await _methodChannel.invokeMethod<String>('findFileUri', {
+      'directoryUri': directoryUri,
+      'fileName': fileName,
+    });
+  } catch (e) {
+    _logger.warning('Could not resolve SAF file $fileName in $directoryUri', e);
+    return null;
+  }
+}
+
 @MappableClass()
 class PickDirectoryResult with PickDirectoryResultMappable {
   final String directoryUri;

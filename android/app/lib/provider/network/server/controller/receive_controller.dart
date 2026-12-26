@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
+import 'package:localsend_app/linsend/ls_receive_card.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
@@ -259,7 +260,7 @@ class ReceiveController {
           // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
           unawaited(
             Routerino.context.pushAndRemoveUntilImmediately(
-              removeUntil: ReceivePage,
+              removeUntil: LsReceivePage,
               builder: () => ProgressPage(
                 showAppBar: false,
                 closeSessionOnClose: true,
@@ -282,7 +283,7 @@ class ReceiveController {
     server.ref.notifier(selectedReceivingFilesProvider).setFiles(files.values.toList());
 
     // ignore: use_build_context_synchronously, unawaited_futures
-    Routerino.context.push(() => ReceivePage(receiveProvider));
+    Routerino.context.push(() => LsReceivePage(receiveProvider));
   }
 
   /// An accepted file started being uploaded.

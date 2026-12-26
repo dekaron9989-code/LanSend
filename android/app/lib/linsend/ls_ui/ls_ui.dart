@@ -728,9 +728,129 @@ Future<T?> showLsSheet<T>(
   );
 }
 
+/// 大号等宽展示块：地址 / 连接码这类「要照着念给对方」的信息
+class LsBigValue extends StatelessWidget {
+  final String value;
+  final String? caption;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final double fontSize;
+
+  const LsBigValue({
+    required this.value,
+    this.caption,
+    this.icon,
+    this.onTap,
+    this.fontSize = 24,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: ls.surfaceAlt,
+          borderRadius: BorderRadius.circular(Ls.rMd),
+          border: Border.all(color: ls.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                color: ls.accent,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 2.2,
+                height: 1.2,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (caption != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 12, color: ls.textDim),
+                    const SizedBox(width: 5),
+                  ],
+                  Expanded(
+                    child: Text(caption!, style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.3)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum LsStepState { idle, ok, warn, fail }
+
+/// 诊断步骤行：灰点待检 / 绿勾通过 / 橙叹号可疑 / 红叉失败
+class LsStepRow extends StatelessWidget {
+  final String label;
+  final String? detail;
+  final LsStepState state;
+
+  const LsStepRow({required this.label, required this.state, this.detail, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    final (icon, color) = switch (state) {
+      LsStepState.idle => (Icons.circle_outlined, ls.textDim),
+      LsStepState.ok => (Icons.check_circle_rounded, const Color(0xFF22C55E)),
+      LsStepState.warn => (Icons.error_rounded, const Color(0xFFF59E0B)),
+      LsStepState.fail => (Icons.cancel_rounded, const Color(0xFFEF4444)),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 15, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: state == LsStepState.idle ? ls.textDim : ls.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    height: 1.3,
+                  ),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 1),
+                  Text(detail!, style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.35)),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 轻提示
-void showLsToast(BuildContext context, String message, {bool error = false}) {
-  final ls = LsColor.of(context);
+void showLsToast(BuildContext context, String message, {bool error = false}) {  final ls = LsColor.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger

@@ -127,6 +127,8 @@ class MainActivity : FlutterActivity() {
                     result.success(isAnimationsEnabled())
                 }
 
+                "findFileUri" -> handleFindFileUri(call, result)
+
                 "getDownloadsDirectory" -> {
                     result.success(getDownloadsDirectory())
                 }
@@ -143,6 +145,49 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /// Resolves a file name inside a SAF tree/document to its current document URI.
+    ///
+    /// LanSend keeps a chat record per received file; when the destination is a SAF
+    /// folder the stored path cannot be opened directly after a while, so the Dart side
+    /// asks here for the document URI by name and opens that instead.
+    private fun handleFindFileUri(call: MethodCall, result: MethodChannel.Result) {
+        val directoryUri = call.argument<String>("directoryUri")
+        val fileName = call.argument<String>("fileName")
+        if (directoryUri == null || fileName == null) {
+            result.error("INVALID_ARGUMENT", "Missing directoryUri or fileName", null)
+            return
+        }
+        try {
+            val uri = Uri.parse(directoryUri)
+            val root = if (uri.pathSegments.firstOrNull() == "tree") {
+                FastDocumentFile.fromTreeUri(this, uri)
+            } else {
+                FastDocumentFile.fromDocumentUri(this, uri)
+            }
+            if (root == null) {
+                result.success(null)
+                return
+            }
+            result.success(findFileUnder(root, fileName, 0))
+        } catch (e: Exception) {
+            result.success(null)
+        }
+    }
+
+    private fun findFileUnder(dir: FastDocumentFile, name: String, depth: Int): String? {
+        if (depth > 3) return null
+        for (file in dir.listFiles()) {
+            if (file.isFile && file.name == name) {
+                return file.uri.toString()
+            }
+            if (file.isDirectory) {
+                val found = findFileUnder(file, name, depth + 1)
+                if (found != null) return found
+            }
+        }
+        return null
     }
 
     /// Android 17+ gates local network access behind a runtime permission; older versions grant it implicitly.

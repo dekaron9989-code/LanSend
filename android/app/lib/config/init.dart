@@ -8,6 +8,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:localsend_app/config/refena.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
+import 'package:localsend_app/linsend/ls_share_provider.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/whats_new_page.dart';
@@ -368,5 +369,13 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
         );
 
     ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+
+    // LanSend：分享进来的文件不直接进以前的「发送页」，而是暂存起来，
+    // 回到会话首页后由用户选一台设备，再在会话里发出去。
+    final shared = ref.read(selectedSendingFilesProvider);
+    if (shared.isNotEmpty) {
+      ref.notifier(lsPendingShareProvider).setState((_) => shared.toList());
+      ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
+    }
   }
 }
