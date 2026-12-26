@@ -1,0 +1,103 @@
+export type Device = {
+  id: string;
+  alias: string;
+  model: string;
+  deviceType: string;
+  ip: string;
+  port: number;
+  protocol: string;
+  version: string;
+  online: boolean;
+  lastSeen: number;
+  manual: boolean;
+  /** 已收藏（信任）设备：收到文件不再询问 */
+  favorite: boolean;
+  /** 对端广播的 6 位连接码 */
+  code: string;
+};
+
+export type MsgFile = {
+  id: string;
+  name: string;
+  size: number;
+  path: string;
+  transferred: number;
+  status: string;
+};
+
+export type Message = {
+  id: string;
+  deviceId: string;
+  dir: "in" | "out";
+  kind: "text" | "file" | "clipboard" | "system";
+  text: string;
+  files: MsgFile[];
+  ts: number;
+  state: string;
+  /** 失败原因 */
+  err: string;
+};
+
+export type Settings = {
+  alias: string;
+  port: number;
+  downloadDir: string;
+  clipboardSync: boolean;
+  autoAccept: boolean;
+  fingerprint: string;
+  favorites: string[];
+  code: string;
+  alwaysOnTop: boolean;
+  autoStart: boolean;
+};
+
+export type SelfView = {
+  alias: string;
+  fingerprint: string;
+  shortFingerprint: string;
+  model: string;
+  ip: string;
+  ips: string[];
+  port: number;
+  protocol: string;
+  qr: string;
+  downloadDir: string;
+  code: string;
+};
+
+export type ClipItem = {
+  id: string;
+  text: string;
+  dir: string;
+  from: string;
+  ts: number;
+};
+
+export type Snapshot = {
+  me: SelfView;
+  settings: Settings;
+  devices: Device[];
+  messages: Record<string, Message[]>;
+  clipboard: ClipItem[];
+  version: string;
+};
+
+export type IncomingRequest = {
+  requestId: string;
+  device: Device;
+  files: MsgFile[];
+  total: number;
+  resume?: number;
+};
+
+export type ScanProgress = {
+  prefix: string;
+  scanned: number;
+  total: number;
+  found: number;
+  done: boolean;
+  hint: string;
+};
+
+export type DiagStep = { name: string; ok: boolean; detail: string };
+export type Diagnosis = { steps: DiagStep[]; hint: string };

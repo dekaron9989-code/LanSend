@@ -1,0 +1,21 @@
+{
+  "info": {
+    "alias": "TestPhone",
+    "version": "2.1",
+    "deviceModel": "HONOR BVL-AN00",
+    "deviceType": "mobile",
+    "fingerprint": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "port": 53318,
+    "protocol": "https",
+    "download": false
+  },
+  "files": {
+    "f1": {
+      "id": "f1",
+      "fileName": "文字-1740.txt",
+      "size": 6,
+      "fileType": "text/plain",
+      "preview": "你好"
+    }
+  }
+}

@@ -1,0 +1,250 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ------------------------------------------------------------------ font */
+
+/* Inter 可变字体内嵌进安装包，离线也能拿到一致的拉丁字形与数字宽度 */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/InterVariable.woff2") format("woff2-variations");
+}
+
+/* ------------------------------------------------------------------ tokens */
+
+:root,
+.light {
+  --canvas: #f4f5f7;
+  --surface: #ffffff;
+  --raised: #fafafb;
+  --line: rgba(17, 24, 39, 0.08);
+  --line-strong: rgba(17, 24, 39, 0.14);
+  --ink: #14161d;
+  --ink-2: #4b5162;
+  --ink-3: #7d8396;
+  --accent: #5b5bf5;
+  --accent-2: #7c6cff;
+  --accent-soft: rgba(91, 91, 245, 0.1);
+  --accent-fg: #ffffff;
+  --scrim: rgba(11, 14, 21, 0.42);
+  /* 输入框底色：浅色比底栏更白一点，深色比底栏略亮一点，但都不描边 */
+  --field: #ffffff;
+  --warning-fg: #b54708;
+  --shadow-hair: 0 0 0 1px rgba(17, 24, 39, 0.07);
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.04), 0 10px 28px -16px rgba(17, 24, 39, 0.16);
+  --shadow-float: 0 24px 64px -24px rgba(17, 24, 39, 0.26), 0 0 0 1px rgba(17, 24, 39, 0.06);
+  --shadow-glow: 0 10px 26px -12px rgba(91, 91, 245, 0.5);
+  --shadow-hi: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --scroll-thumb: rgba(120, 126, 148, 0.32);
+  --scroll-thumb-hover: rgba(120, 126, 148, 0.52);
+}
+
+.dark {
+  --canvas: #0e0f13;
+  --surface: #16181f;
+  --raised: #1b1e26;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --ink: #e9ebf2;
+  --ink-2: #a7adbe;
+  --ink-3: #6e7484;
+  --accent: #8b8cf7;
+  --accent-2: #a78bfa;
+  --accent-soft: rgba(139, 140, 247, 0.14);
+  --accent-fg: #12101d;
+  --scrim: rgba(3, 4, 7, 0.6);
+  --field: #20232b;
+  --warning-fg: #fbbf24;
+  --shadow-hair: 0 0 0 1px rgba(255, 255, 255, 0.075);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 40px -24px rgba(0, 0, 0, 0.75);
+  --shadow-float: 0 30px 80px -30px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-glow: 0 12px 32px -14px rgba(124, 108, 255, 0.55);
+  --shadow-hi: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --scroll-thumb: rgba(255, 255, 255, 0.14);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.24);
+}
+
+/* ------------------------------------------------------------------ base */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background: var(--canvas);
+  font-family: "Inter Variable", Inter, "Segoe UI Variable Text", "Segoe UI",
+    "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  letter-spacing: -0.006em;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.selectable {
+  user-select: text;
+}
+
+/* 数字等宽：IP、端口、文件大小、时间 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------- 气泡尾巴 */
+
+/* 收到方气泡：比内容区低半档，避免和白色底糊在一起 */
+.in-bubble {
+  background: color-mix(in srgb, var(--canvas) 82%, var(--surface));
+}
+
+.bubble-in {
+  border-bottom-left-radius: 6px;
+}
+
+.bubble-out {
+  border-bottom-right-radius: 6px;
+}
+
+/* ---------------------------------------------------------------- 质感工具 */
+
+.grad {
+  background-image: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+}
+
+/* 渐变底上的文字色：浅色主题用白字，深色主题用深字（渐变本身偏亮） */
+.grad-ink {
+  color: var(--accent-fg);
+}
+
+.grad-text {
+  background-image: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 深色下给卡片补一条顶部内高光，制造玻璃质感 */
+.hi-line {
+  position: relative;
+}
+
+.hi-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: var(--shadow-hi);
+}
+
+/* 侧栏：比内容区低半档的底色 + 右侧发丝线 */
+.side-panel {
+  background: var(--canvas);
+  border-right: 1px solid var(--line);
+}
+
+/* 会话区：干净的表面色 */
+.chat-panel {
+  background: var(--surface);
+}
+
+/* 顶部/底部条：纯色 + 发丝线
+   这里刻意不用 backdrop-filter：WebView2 下弹窗/下拉一层层叠上来时会让整屏重算模糊，
+   表现为「点开就闪一下」，用实色换掉后既稳又快 */
+.bar {
+  /* 比输入框底色更贴近画布一点，这样输入框靠「一层白」就能立起来，不必描边 */
+  background: color-mix(in srgb, var(--canvas) 88%, var(--surface));
+  border-color: var(--line);
+  isolation: isolate;
+}
+
+/* 弹窗遮罩：纯色遮罩，不做模糊、不做入场动画，一次渲染到位 */
+.ovl-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--scrim);
+  contain: layout style;
+}
+
+.ovl-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92vh, 820px);
+  background: var(--surface);
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-float);
+  /* 把重绘限制在卡片内，避免整个 webview 重排 */
+  contain: layout style paint;
+  overflow: hidden;
+}
+
+/* hover 时轻微抬起 */
+.lift {
+  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.14s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+/* 新气泡入场：极轻的 4px 上浮 + 淡入，160ms。
+   只在新节点挂载时跑一次，不做循环动画，不触发整屏重排 */
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.msg-enter {
+  animation: msg-in 0.16s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg-enter {
+    animation: none;
+  }
+}
+
+.lift:hover {
+  transform: translateY(-1px);
+}
+
+.lift:active {
+  transform: scale(0.985);
+}

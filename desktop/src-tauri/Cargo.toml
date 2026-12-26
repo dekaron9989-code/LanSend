@@ -1,0 +1,55 @@
+[package]
+name = "linsend"
+version = "1.5.5"
+description = "邻传 - 局域网聊天式文件互传（LocalSend 协议二次开发）"
+authors = ["LinSend"]
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = ["custom-protocol"]
+# 让 release 版把前端 dist 资源内嵌进 exe（直接 cargo build --release 时也必须开启）
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.7", features = ["json"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["server", "http1", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "crypto"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hex = "0.4"
+rand = "0.8"
+# 生成 RSA-2048 自签证书：LocalSend 系对端只认 RSA 证书
+rsa = { version = "0.9", features = ["sha2"] }
+arboard = { version = "3", features = ["wayland-data-control"] }
+bytes = "1"
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+anyhow = "1"
+local-ip-address = "0.6"
+hostname = "0.4"
+socket2 = "0.5"
+dirs = "5"
+urlencoding = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

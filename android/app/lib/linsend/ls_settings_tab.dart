@@ -1,0 +1,257 @@
+import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+import 'package:localsend_app/pages/language_page.dart';
+import 'package:localsend_app/pages/tabs/settings_tab.dart';
+import 'package:localsend_app/pages/troubleshoot_page.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:refena_flutter/refena_flutter.dart';
+import 'package:routerino/routerino.dart';
+
+/// LanSend 设置页：三张卡片，把最常用的几项直接放在首屏，
+/// 其余高级选项收进「全部设置（原版）」。
+class LsSettingsTab extends StatefulWidget {
+  const LsSettingsTab({super.key});
+
+  @override
+  State<LsSettingsTab> createState() => _LsSettingsTabState();
+}
+
+class _LsSettingsTabState extends State<LsSettingsTab> {
+  final _alias = TextEditingController();
+  final _port = TextEditingController();
+  bool _aliasInited = false;
+  bool _portInited = false;
+
+  @override
+  void dispose() {
+    _alias.dispose();
+    _port.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    final settings = context.ref.watch(settingsProvider);
+    if (!_aliasInited) {
+      _alias.text = settings.alias;
+      _aliasInited = true;
+    }
+    if (!_portInited) {
+      _port.text = '${settings.port}';
+      _portInited = true;
+    }
+
+    return Container(
+      color: ls.bg,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 16, left: Ls.pagePad, right: Ls.pagePad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('设置', style: TextStyle(color: ls.text, fontSize: 24, fontWeight: FontWeight.w700, height: 1.15)),
+                const SizedBox(height: 4),
+                Text('本机名称、端口与高级选项', style: TextStyle(color: ls.textDim, fontSize: 12, height: 1.3)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 卡片一：本机身份
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      LsAvatar(name: settings.alias, fingerprint: settings.alias, size: 38),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('本机名称', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text('对方在设备列表里看到的名字', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  LsField(
+                    controller: _alias,
+                    hint: '例如 小明的手机',
+                    icon: Icons.badge_outlined,
+                    maxLines: 1,
+                    onSubmitted: (v) => _saveAlias(v),
+                  ),
+                  const SizedBox(height: 10),
+                  LsButton(
+                    label: '保存名称',
+                    expand: true,
+                    height: 42,
+                    onPressed: () => _saveAlias(_alias.text),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片二：外观与传输
+          LsSectionHeader(title: '外观与传输'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  LsSwitchRow(
+                    title: '深色模式',
+                    subtitle: settings.theme == ThemeMode.system ? '当前跟随系统' : '手动指定深浅色',
+                    icon: Icons.dark_mode_outlined,
+                    value: settings.theme == ThemeMode.dark,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setTheme(v ? ThemeMode.dark : ThemeMode.light),
+                  ),
+                  LsSwitchRow(
+                    title: '加密传输（HTTPS）',
+                    subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
+                    icon: Icons.lock_outline_rounded,
+                    value: settings.https,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
+                  ),
+                  LsSwitchRow(
+                    title: '完成即保存到历史',
+                    subtitle: '传输完成后自动清理缓存',
+                    icon: Icons.auto_delete_outlined,
+                    value: settings.autoFinish,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setAutoFinish(v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片三：端口
+          LsSectionHeader(title: '网络'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('监听端口', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 3),
+                  Text('默认 53317；改完会重启接收服务', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: LsField(
+                          controller: _port,
+                          hint: '53317',
+                          keyboardType: TextInputType.number,
+                          icon: Icons.settings_ethernet_rounded,
+                          onSubmitted: (v) => _savePort(v),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      LsButton(label: '应用', height: 46, onPressed: () => _savePort(_port.text)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片四：入口
+          LsSectionHeader(title: '更多'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  LsListTile(
+                    icon: Icons.tune_rounded,
+                    title: '全部设置（原版）',
+                    subtitle: '存储目录、语言、发送模式、校验等全部选项',
+                    onTap: () => context.push(() => const _SettingsHostPage()),
+                  ),
+                  LsListTile(
+                    icon: Icons.translate_rounded,
+                    title: '语言',
+                    trailingText: settings.locale?.languageCode ?? '跟随系统',
+                    onTap: () => context.push(() => const LanguagePage()),
+                  ),
+                  LsListTile(
+                    icon: Icons.health_and_safety_outlined,
+                    title: '连接诊断',
+                    subtitle: '对方搜不到 / 发不出去时逐项检查',
+                    onTap: () => context.push(() => const TroubleshootPage()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Center(
+            child: Text(
+              'LanSend 1.1.0 · 与 LocalSend 协议互通',
+              style: TextStyle(color: ls.textDim, fontSize: 11),
+            ),
+          ),
+          const SizedBox(height: Ls.navSpace),
+        ],
+      ),
+    );
+  }
+
+  void _saveAlias(String value) {
+    final v = value.trim();
+    if (v.isEmpty) {
+      showLsToast(context, '名称不能为空', error: true);
+      return;
+    }
+    context.ref.notifier(settingsProvider).setAlias(v);
+    showLsToast(context, '已保存，对方刷新后可见');
+  }
+
+  void _savePort(String value) {
+    final p = int.tryParse(value.trim());
+    if (p == null || p < 1024 || p > 65535) {
+      showLsToast(context, '端口范围 1024 - 65535', error: true);
+      return;
+    }
+    context.ref.notifier(settingsProvider).setPort(p);
+    showLsToast(context, '端口已改为 $p，接收服务已重启');
+  }
+}
+
+class _SettingsHostPage extends StatelessWidget {
+  const _SettingsHostPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return Scaffold(
+      backgroundColor: ls.bg,
+      appBar: AppBar(
+        backgroundColor: ls.bg,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: ls.text,
+        title: Text('全部设置', style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w600)),
+      ),
+      body: const SettingsTab(),
+    );
+  }
+}

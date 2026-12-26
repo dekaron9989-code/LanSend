@@ -1,0 +1,17 @@
+LanSend for Android — NOTICE
+============================
+
+本目录（以及随仓库发布的安卓端安装包）是基于 LocalSend 1.19.1 的二次开发版本。
+
+- 上游项目：LocalSend — https://github.com/localsend/localsend
+- 上游版本：1.19.1
+- 上游许可：Apache License 2.0（见本目录 LICENSE 文件）
+- 修改内容概要：
+  - 应用名、包名改为 LanSend / com.lansend.app，替换图标与配色
+  - 新增「会话」页（`app/lib/linsend/`）：以设备为单位的聊天式文字/文件收发、历史记录、失败重发
+  - 新增 `linsend/open_local.dart`：打开收到的文件时兼容 `content://` URI，并在路径失效时按文件名兜底查找
+  - 其余界面按 LanSend 的设计语言做了调整
+
+按照 Apache License 2.0 第 4 条，本仓库保留原许可与版权声明，并在本文件中说明修改。
+
+「LocalSend」为其各自权利人的商标；本项目与 LocalSend 官方无隶属关系。

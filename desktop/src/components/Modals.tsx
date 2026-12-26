@@ -1,0 +1,1157 @@
+import { useEffect, useMemo, useState } from "react";
+import { Button, Input, Spinner, Tooltip } from "@heroui/react";
+import { getVersion } from "@tauri-apps/api/app";
+import QRCode from "qrcode";
+import type {
+  Device,
+  Diagnosis,
+  IncomingRequest,
+  Message,
+  MsgFile,
+  ScanProgress,
+  SelfView,
+  Settings,
+} from "../types";
+import { api, events, humanSize, timeLabel } from "../bridge";
+import {
+  IconCheck,
+  IconBolt,
+  IconChevron,
+  IconCopy,
+  IconDownload,
+  IconFolder,
+  IconFolderOpen,
+  IconHistory,
+  IconLaptop,
+  IconLink,
+  IconQr,
+  IconRefresh,
+  IconSearch,
+  IconShield,
+  IconStar,
+  IconUpload,
+  IconX,
+} from "../Icons";
+import { Sheet, SheetBody, SheetFoot, SheetHead, Toggle } from "./Overlay";
+
+const fieldWrap =
+  "bg-raised shadow-hair rounded-[12px] data-[hover=true]:bg-raised group-data-[focus=true]:bg-raised group-data-[focus=true]:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-soft)]";
+
+/* ------------------------------------------------------------------ connect */
+
+export function ConnectModal({
+  isOpen,
+  onClose,
+  onConnect,
+  onConnectCode,
+  me,
+  onScan,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConnect: (input: string) => Promise<void>;
+  onConnectCode: (code: string) => Promise<void>;
+  me: SelfView | null;
+  onScan?: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const [port, setPort] = useState("53317");
+  const [code, setCode] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [codeErr, setCodeErr] = useState("");
+  const [diag, setDiag] = useState<Diagnosis | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setValue("");
+      setPort(String(me?.port ?? 53317));
+      setErr("");
+      setCode("");
+      setCodeErr("");
+      setDiag(null);
+    }
+  }, [isOpen, me?.port]);
+
+  const portOk = /^\d+$/.test(port.trim()) && Number(port) > 0 && Number(port) < 65536;
+
+  const submit = async () => {
+    const ip = value.trim();
+    if (!ip || loading) return;
+    if (!portOk) {
+      setErr("端口要是 1–65535 之间的数字");
+      return;
+    }
+    setLoading(true);
+    setErr("");
+    try {
+      // 已经带了端口的完整二维码/链接，原样交给后端解析
+      const input = ip.includes("://") || ip.includes("?") ? ip : `${ip}:${port.trim()}`;
+      await onConnect(input);
+      onClose();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitCode = async () => {
+    if (code.length !== 6 || codeLoading) return;
+    setCodeLoading(true);
+    setCodeErr("");
+    try {
+      await onConnectCode(code);
+      onClose();
+    } catch (e) {
+      setCodeErr(String(e));
+    } finally {
+      setCodeLoading(false);
+    }
+  };
+
+  const runDiag = async () => {
+    const ip = value.trim();
+    if (!ip || !portOk || diagLoading) return;
+    setDiagLoading(true);
+    try {
+      const d = await api.diagnose(ip.replace(/^https?:\/\//, "").split(/[/:?]/)[0], Number(port));
+      setDiag(d);
+    } catch (e) {
+      setDiag({
+        steps: [{ name: "诊断", ok: false, detail: String(e) }],
+        hint: "诊断本身出错了，先确认 IP 格式是否正确。",
+      });
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  return (
+    <Sheet open={isOpen} onClose={onClose} width={500} label="手动连接设备">      <SheetHead
+        icon={<IconLink size={16} />}
+        title="手动连接设备"
+        desc="跨网段、路由器关了组播、自动发现不到时用这个"
+        onClose={onClose}
+      />
+      <SheetBody>
+        <p className="text-[12.5px] leading-relaxed text-ink-soft">
+          填对方的 IP 和端口（默认 <span className="font-mono num text-ink">53317</span>），
+          或者把扫到的二维码内容整段粘到 IP 框里。
+        </p>
+        <div className="mt-3 flex items-start gap-2">
+          <div className="flex-1 min-w-0">
+            <Input
+              autoFocus
+              size="sm"
+              label="IP 地址"
+              placeholder="192.168.1.20 或 linsend://connect?ip=..."
+              value={value}
+              onValueChange={setValue}
+              isInvalid={!!err}
+              classNames={{
+                inputWrapper: fieldWrap,
+                input: "text-[13.5px] font-mono num",
+                label: "text-ink-mute text-[12px]",
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submit();
+              }}
+              startContent={<IconLink size={14} className="text-ink-mute" />}
+            />
+          </div>
+          <div className="w-[104px] shrink-0">
+            <Input
+              size="sm"
+              label="端口"
+              placeholder="53317"
+              value={port}
+              onValueChange={(v) => setPort(v.replace(/[^\d]/g, "").slice(0, 5))}
+              isInvalid={!portOk}
+              classNames={{
+                inputWrapper: fieldWrap,
+                input: "text-[13.5px] font-mono num tracking-wide",
+                label: "text-ink-mute text-[12px]",
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submit();
+              }}
+            />
+          </div>
+        </div>
+        {err && <div className="mt-1.5 text-[11.5px] text-danger">{err}</div>}
+
+        {diag && (
+          <div className="mt-2.5 rounded-[13px] bg-raised shadow-hair px-3 py-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-medium text-ink">连接诊断</span>
+              <button
+                type="button"
+                onClick={() => setDiag(null)}
+                className="text-[11px] text-ink-mute hover:text-ink"
+              >
+                收起
+              </button>
+            </div>
+            <div className="mt-1.5 space-y-1">
+              {diag.steps.map((s) => (
+                <div key={s.name} className="flex items-start gap-1.5 text-[11.5px] leading-snug">
+                  <span
+                    className={`mt-[2px] h-3.5 w-3.5 shrink-0 rounded-full flex items-center justify-center text-[9px] ${
+                      s.ok ? "bg-[color-mix(in_srgb,var(--ok,#22c55e)_18%,transparent)] text-[var(--ok,#22c55e)]" : "bg-[color-mix(in_srgb,var(--danger)_16%,transparent)] text-danger"
+                    }`}
+                  >
+                    {s.ok ? "✓" : "!"}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="text-ink">{s.name}</span>
+                    <span className="text-ink-soft"> · {s.detail}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+            {diag.hint && (
+              <div className="mt-2 text-[11.5px] leading-relaxed text-ink-soft">{diag.hint}</div>
+            )}
+          </div>
+        )}
+
+        {onScan && (
+          <button
+            type="button"
+            onClick={onScan}
+            className="mt-2.5 w-full flex items-center gap-2.5 rounded-[13px] bg-accent-soft/70 px-3 py-2.5 text-left transition-colors hover:bg-accent-soft"
+          >
+            <span className="h-7 w-7 shrink-0 rounded-[9px] bg-surface text-accent flex items-center justify-center shadow-hair">
+              <IconSearch size={14} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12.5px] font-medium text-ink">不记得对方 IP？扫描设备</span>
+              <span className="mt-0.5 block text-[11px] text-ink-soft">
+                按网段逐个探测（跨网段也能找到），边扫边出结果
+              </span>
+            </span>
+            <IconChevron size={14} className="shrink-0 text-ink-mute" />
+          </button>
+        )}
+
+        <div className="mt-3 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
+          <div className="text-[12px] text-ink-soft">或者输入对方的 6 位连接码</div>
+          <div className="mt-2 flex items-center gap-2">
+            <Input
+              size="sm"
+              placeholder="6 位数字"
+              value={code}
+              onValueChange={(v) => {
+                setCode(v.replace(/[^\d]/g, "").slice(0, 6));
+                setCodeErr("");
+              }}
+              isInvalid={!!codeErr}
+              classNames={{
+                inputWrapper: `${fieldWrap} bg-surface`,
+                input: "text-[15px] font-mono num tracking-[0.24em]",
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitCode();
+              }}
+              startContent={<IconBolt size={14} className="text-ink-mute" />}
+            />
+            <Button
+              size="sm"
+              className={[
+                "h-9 shrink-0 text-[13px]",
+                code.length === 6 ? "grad grad-ink shadow-glow" : "bg-surface text-ink-mute shadow-hair",
+              ].join(" ")}
+              isLoading={codeLoading}
+              isDisabled={code.length !== 6}
+              onPress={submitCode}
+            >
+              用连接码连接
+            </Button>
+          </div>
+          {codeErr && <div className="mt-1.5 text-[11.5px] text-danger">{codeErr}</div>}
+          {me?.code && (
+            <div className="mt-2 text-[11px] text-ink-mute">
+              本机连接码 <span className="num font-mono text-accent tracking-[0.16em]">{me.code}</span>
+              ，对方输入它就能连到你
+            </div>
+          )}
+        </div>
+
+        {me && (
+          <div className="mt-3 rounded-[14px] bg-raised px-3.5 py-3 text-[12px] text-ink-soft leading-relaxed shadow-hair">
+            本机地址（点一下可填入，让对方反向连接）：
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(me.ips?.length ? me.ips : [me.ip]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setValue(v)}
+                  className="font-mono num text-[11.5px] px-2.5 py-1 rounded-full bg-surface text-ink-soft ring-1 ring-[color:var(--line)] hover:text-accent hover:ring-[color:var(--accent)] transition-colors"
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            <div className="mt-2.5 text-[11.5px] text-ink-mute">
+              对方连不上时，多半是 Windows 防火墙没放行 {me.port}（TCP/UDP）。
+            </div>
+          </div>
+        )}
+      </SheetBody>
+      <SheetFoot>
+        <Button variant="light" className="text-ink-soft text-[13px]" onPress={onClose}>
+          取消
+        </Button>
+        <Button
+          variant="light"
+          className="text-[13px] text-ink-soft"
+          isLoading={diagLoading}
+          isDisabled={!value.trim() || !portOk}
+          onPress={runDiag}
+        >
+          诊断一下
+        </Button>
+        <Button
+          className="grad grad-ink shadow-glow text-[13px]"
+          isLoading={loading}
+          isDisabled={!value.trim() || !portOk}
+          onPress={submit}
+          startContent={!loading && <IconLink size={14} />}
+        >
+          连接
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------- scan */
+
+export function ScanModal({
+  isOpen,
+  onClose,
+  me,
+  devices,
+  onPickDevice,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  me: SelfView | null;
+  devices: Device[];
+  onPickDevice: (id: string) => void;
+}) {
+  const defaultPrefix = useMemo(() => {
+    const ip = me?.ip ?? "";
+    const parts = ip.split(".");
+    return parts.length === 4 ? parts.slice(0, 3).join(".") : "";
+  }, [me?.ip]);
+
+  const [prefix, setPrefix] = useState(defaultPrefix);
+  const [port, setPort] = useState("53317");
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (isOpen) {
+      setPrefix(defaultPrefix);
+      setPort(String(me?.port ?? 53317));
+      setProgress(null);
+      setErr("");
+      setScanning(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, defaultPrefix]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let un: (() => void) | undefined;
+    events
+      .onScan((p) => {
+        setProgress(p);
+        if (p.done) setScanning(false);
+      })
+      .then((fn) => {
+        un = fn;
+      })
+      .catch(() => {});
+    return () => un?.();
+  }, [isOpen]);
+
+  const start = async () => {
+    if (scanning) return;
+    setErr("");
+    setScanning(true);
+    setProgress({ prefix, scanned: 0, total: 0, found: 0, done: false, hint: "正在扫描设备…" });
+    try {
+      const res = await api.scan(prefix.trim(), Number(port) || 53317);
+      setProgress(res);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const stop = async () => {
+    await api.scanStop().catch(() => {});
+  };
+
+  const pct = progress && progress.total > 0 ? Math.round((progress.scanned / progress.total) * 100) : 0;
+  const found = devices.filter((d) => d.online);
+
+  return (
+    <Sheet open={isOpen} onClose={onClose} width={540} label="扫描设备">
+      <SheetHead
+        icon={<IconSearch size={16} />}
+        title="扫描设备"
+        desc="按网段逐个探测端口，跨网段也能找到；不依赖组播"
+        onClose={onClose}
+      />
+      <SheetBody>
+        <div className="flex items-end gap-2">
+          <div className="flex-1 min-w-0">
+            <Input
+              size="sm"
+              label="网段前缀"
+              placeholder={defaultPrefix || "192.168.1"}
+              value={prefix}
+              onValueChange={setPrefix}
+              classNames={{
+                inputWrapper: fieldWrap,
+                input: "text-[13.5px] font-mono num",
+                label: "text-ink-mute text-[12px]",
+              }}
+              startContent={<IconLaptop size={14} className="text-ink-mute" />}
+            />
+          </div>
+          <div className="w-[112px] shrink-0">
+            <Input
+              size="sm"
+              label="端口"
+              value={port}
+              onValueChange={(v) => setPort(v.replace(/[^\d]/g, "").slice(0, 5))}
+              classNames={{
+                inputWrapper: fieldWrap,
+                input: "text-[13.5px] font-mono num tracking-wide whitespace-nowrap",
+                label: "text-ink-mute text-[12px]",
+              }}
+            />
+          </div>
+          <Button
+            className={[
+              "h-9 text-[13px] shrink-0",
+              scanning ? "bg-raised text-ink-soft shadow-hair" : "grad grad-ink shadow-glow",
+            ].join(" ")}
+            onPress={scanning ? stop : start}
+            startContent={scanning ? <IconX size={14} /> : <IconSearch size={14} />}
+          >
+            {scanning ? "停止" : progress ? "重新扫描" : "开始扫描"}
+          </Button>
+        </div>
+        <p className="mt-1.5 px-0.5 text-[11px] leading-relaxed text-ink-mute">
+          留空扫本机所有网段；也可以只填一个 IP（跨网段、组播被关掉的场景用这个）
+        </p>
+
+        <div className="mt-3 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 text-[12.5px] text-ink-soft min-w-0">
+              {scanning && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_0_3px_var(--accent-soft)]" />
+              )}
+              <span className="truncate">{progress?.hint ?? "还没开始扫描"}</span>
+            </span>
+            <span className="num shrink-0 text-[11.5px] text-ink-mute">
+              {progress ? `${progress.scanned}/${progress.total || 254}` : ""}
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 rounded-full bg-[color:var(--line)] overflow-hidden">
+            <div
+              className="h-full rounded-full grad transition-[width] duration-200"
+              style={{ width: `${progress ? Math.max(pct, 1) : 0}%` }}
+            />
+          </div>
+          {progress && progress.found > 0 && (
+            <div className="mt-1.5 text-[11.5px] text-accent">已发现 {progress.found} 台设备</div>
+          )}
+        </div>
+        {err && <div className="mt-2 text-[11.5px] text-danger">{err}</div>}
+
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[12px] font-medium text-ink-mute">在线设备</span>
+            <span className="num text-[11px] text-ink-mute">{found.length} 台</span>
+          </div>
+          {found.length === 0 ? (
+            <div className="rounded-[13px] border border-dashed border-[color:var(--line)] px-3 py-6 text-center text-[12px] text-ink-mute">
+              暂时没有在线设备，扫描一下试试
+            </div>
+          ) : (
+            <div className="rounded-[13px] bg-raised shadow-hair divide-y divide-line max-h-[190px] overflow-y-auto">
+              {found.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => {
+                    onPickDevice(d.id);
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-accent-soft/40"
+                >
+                  <span className="h-7 w-7 shrink-0 rounded-[9px] bg-surface text-accent flex items-center justify-center shadow-hair">
+                    {d.deviceType === "mobile" ? <IconLaptop size={14} /> : <IconLaptop size={14} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[12.5px] truncate">{d.alias}</span>
+                    <span className="num block font-mono text-[11px] text-ink-mute truncate">
+                      {d.ip}:{d.port}
+                      {d.code ? ` · 码 ${d.code}` : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[11.5px] text-accent">打开会话</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </SheetBody>
+      <SheetFoot>
+        <span className="mr-auto text-[11px] text-ink-mute">
+          扫描用 TCP 探测端口，不依赖 224.0.0.167 组播，所以跨 VLAN 也能连
+        </span>
+        <Button variant="light" className="text-ink-soft text-[13px]" onPress={onClose}>
+          关闭
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* ---------------------------------------------------------------- QR code */
+
+export function QRModal({
+  isOpen,
+  onClose,
+  me,
+  onConnect,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  me: SelfView | null;
+  onConnect: (input: string) => Promise<void>;
+}) {
+  const [dataUrl, setDataUrl] = useState("");
+  const [scan, setScan] = useState("");
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [ip, setIp] = useState("");
+
+  const ips = me?.ips?.length ? me.ips : me ? [me.ip] : [];
+  const activeIp = ip || me?.ip || "";
+  const qrText = me ? `linsend://connect?ip=${activeIp}&port=${me.port}` : "";
+
+  useEffect(() => {
+    if (isOpen && me) setIp(me.ip);
+  }, [isOpen, me?.ip]);
+
+  useEffect(() => {
+    if (!isOpen || !qrText) return;
+    QRCode.toDataURL(qrText, { width: 480, margin: 1, errorCorrectionLevel: "M" })
+      .then(setDataUrl)
+      .catch(() => setDataUrl(""));
+  }, [isOpen, qrText]);
+
+  const submit = async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      await onConnect(scan.trim());
+      onClose();
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Sheet open={isOpen} onClose={onClose} width={460} label="扫码连接">
+      <SheetHead icon={<IconQr size={16} />} title="扫码 / 二维码连接" onClose={onClose} />
+      <SheetBody>
+        <div className="flex flex-col items-center gap-3">
+          <div className="p-3 rounded-[18px] bg-white shadow-card ring-1 ring-black/5">
+            {dataUrl ? (
+              <img src={dataUrl} alt="连接二维码" className="h-[180px] w-[180px]" />
+            ) : (
+              <div className="h-[180px] w-[180px] flex items-center justify-center text-default-300">
+                <IconQr size={38} />
+              </div>
+            )}
+          </div>
+          <div className="text-center">
+            <div className="text-[13.5px] font-semibold">{me?.alias}</div>
+            <div className="num mt-0.5 font-mono text-[11.5px] text-ink-soft">
+              {activeIp}:{me?.port}
+            </div>
+            {me?.code && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1">
+                <span className="text-[11px] text-ink-soft">连接码</span>
+                <span className="num font-mono text-[13px] tracking-[0.18em] text-accent">{me.code}</span>
+              </div>
+            )}
+            <div className="mt-1 text-[11.5px] text-ink-mute">
+              用手机或其他设备扫描，或让对方输入上面地址
+            </div>
+          </div>
+          {ips.length > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-[11.5px] text-ink-mute">本机网卡：</span>
+              {ips.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setIp(v)}
+                  className={[
+                    "text-[11.5px] font-mono num px-2.5 py-1 rounded-full transition-colors",
+                    v === activeIp
+                      ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
+                      : "bg-raised text-ink-soft ring-1 ring-[color:var(--line)] hover:text-ink",
+                  ].join(" ")}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="text-[11.5px] text-ink-mute text-center leading-relaxed">
+            有多块网卡（虚拟网卡、有线+无线）时，选和对方同网段的那个地址。
+          </div>
+        </div>
+
+        <div className="mt-4 pt-3.5 border-t border-line">
+          <Input
+            size="sm"
+            label="扫到了？把内容粘贴到这里"
+            placeholder="linsend://connect?ip=192.168.1.20&port=53317"
+            value={scan}
+            onValueChange={setScan}
+            isInvalid={!!err}
+            errorMessage={err}
+            classNames={{
+              inputWrapper: fieldWrap,
+              input: "text-[12.5px] font-mono",
+              label: "text-ink-mute text-[12px]",
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submit();
+            }}
+          />
+          <Button
+            size="sm"
+            className={[
+              "mt-2.5 w-full h-9 text-[13px]",
+              scan.trim() ? "grad grad-ink shadow-glow" : "bg-raised text-ink-mute shadow-hair",
+            ].join(" ")}
+            isLoading={loading}
+            isDisabled={!scan.trim()}
+            onPress={submit}
+          >
+            用该内容连接
+          </Button>
+        </div>
+      </SheetBody>
+      <SheetFoot>
+        <Button variant="light" className="text-ink-soft text-[13px]" onPress={onClose}>
+          关闭
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* --------------------------------------------------------------- incoming */
+
+export function IncomingModal({
+  request,
+  onAnswer,
+}: {
+  request: IncomingRequest | null;
+  onAnswer: (accept: boolean) => void;
+}) {
+  const files: MsgFile[] = request?.files ?? [];
+  const total = request?.total ?? files.reduce((s, f) => s + f.size, 0);
+  const shown = files.slice(0, 5);
+
+  /* Enter 接收 / Esc 拒绝，跟 LocalSend 一致的手感 */
+  useEffect(() => {
+    if (!request) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onAnswer(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        onAnswer(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [request, onAnswer]);
+
+  return (
+    <Sheet open={!!request} width={460} dismissable={false} label="收到文件请求">
+      <SheetHead
+        icon={<IconDownload size={16} />}
+        title="收到文件请求"
+        desc={request ? `来自 ${request.device.alias}` : undefined}
+      />
+      <SheetBody>
+        <p className="text-[13px] text-ink-soft leading-relaxed">
+          共 <span className="font-semibold text-ink">{files.length}</span> 个文件（
+          <span className="num">{humanSize(total)}</span>），接收后保存到接收目录
+        </p>
+        <div className="mt-3 rounded-[14px] bg-raised shadow-hair divide-y divide-line">
+          {shown.map((f) => (
+            <div key={f.id} className="px-3 py-2 flex items-center justify-between gap-3">
+              <span className="text-[12.5px] truncate">{f.name}</span>
+              <span className="num text-[11.5px] text-ink-mute shrink-0">{humanSize(f.size)}</span>
+            </div>
+          ))}
+          {files.length > shown.length && (
+            <div className="px-3 py-2 text-[11.5px] text-ink-mute">
+              还有 {files.length - shown.length} 个文件…
+            </div>
+          )}
+        </div>
+        <p className="mt-2.5 text-[11.5px] text-ink-mute">
+          接收后保存到设置里的接收目录，聊天记录中可随时打开。
+          <span className="ml-1 text-ink-soft">Enter 接收 / Esc 拒绝</span>
+        </p>
+      </SheetBody>
+      <SheetFoot>
+        <Button
+          variant="flat"
+          className="bg-raised text-ink-soft shadow-hair text-[13px] data-[hover=true]:bg-danger/10 data-[hover=true]:text-danger"
+          startContent={<IconX size={14} />}
+          onPress={() => onAnswer(false)}
+        >
+          拒绝
+        </Button>
+        <Button
+          className="grad grad-ink shadow-glow text-[13px]"
+          startContent={<IconCheck size={14} />}
+          onPress={() => onAnswer(true)}
+        >
+          接收
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* --------------------------------------------------------------- settings */
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  me,
+  settings,
+  theme,
+  onSaveAlias,
+  onPickDir,
+  onToggleAutoAccept,
+  onToggleTheme,
+  onOpenDir,
+  onToggleAlwaysOnTop,
+  onToggleAutostart,
+  onRegenerateCode,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  me: SelfView | null;
+  settings: Settings | null;
+  theme: "light" | "dark";
+  onSaveAlias: (alias: string) => Promise<void>;
+  onPickDir: () => Promise<void>;
+  onToggleAutoAccept: (v: boolean) => void;
+  onToggleTheme: () => void;
+  onOpenDir: () => void;
+  onToggleAlwaysOnTop: (v: boolean) => void;
+  onToggleAutostart: (v: boolean) => void;
+  onRegenerateCode: () => void;
+}) {
+  const [alias, setAlias] = useState(settings?.alias ?? "");
+  const [saving, setSaving] = useState(false);
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    // 版本号直接读打包时写进 exe 的那份（tauri.conf.json → package version）
+    getVersion()
+      .then((v) => setVersion(v))
+      .catch(() => setVersion(""));
+  }, []);
+
+  useEffect(() => {
+    setAlias(settings?.alias ?? "");
+  }, [settings?.alias, isOpen]);
+
+  const save = async () => {
+    if (!alias.trim()) return;
+    setSaving(true);
+    try {
+      await onSaveAlias(alias.trim());
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const info = useMemo(
+    () => [
+      ["版本", version ? `v${version}` : "—"],
+      ["设备指纹", me?.shortFingerprint ?? "—"],
+      ["监听端口", me ? String(me.port) : "—"],
+      ["传输协议", me ? `${me.protocol} (LocalSend v2 兼容)` : "—"],
+      ["局域网地址", me ? `${me.ip}${(me.ips?.length ?? 0) > 1 ? ` 等 ${me.ips.length} 个网卡` : ""}` : "—"],
+    ],
+    [me, version]
+  );
+
+  return (
+    <Sheet open={isOpen} onClose={onClose} width={540} label="设置">
+      <SheetHead icon={<IconShield size={16} />} title="设置" onClose={onClose} />
+      <SheetBody>
+        <div>
+          <div className="text-[12px] font-medium text-ink-mute mb-1.5">本机名称</div>
+          <div className="flex gap-2">
+            <Input
+              size="sm"
+              value={alias}
+              onValueChange={setAlias}
+              placeholder="其他设备上显示的名字"
+              classNames={{ inputWrapper: fieldWrap, input: "text-[13px]" }}
+              startContent={<IconLaptop size={14} className="text-ink-mute" />}
+            />
+            <Button size="sm" className="grad grad-ink shadow-glow text-[13px]" isLoading={saving} onPress={save}>
+              保存
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <div className="text-[12px] font-medium text-ink-mute mb-1.5">接收文件保存到</div>
+          <div className="flex gap-2">
+            <Input
+              size="sm"
+              value={settings?.downloadDir ?? ""}
+              isReadOnly
+              classNames={{ inputWrapper: "bg-raised shadow-hair rounded-[12px]", input: "text-[12px] text-ink-soft" }}
+            />
+            <Tooltip content="选择目录">
+              <Button size="sm" variant="flat" className="bg-raised text-ink-soft shadow-hair text-[13px] data-[hover=true]:text-ink" onPress={onPickDir}>
+                选择
+              </Button>
+            </Tooltip>
+            <Tooltip content="打开目录">
+              <Button size="sm" isIconOnly variant="flat" className="bg-raised text-ink-soft shadow-hair data-[hover=true]:text-accent" onPress={onOpenDir}>
+                <IconDownload size={15} />
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-[14px] bg-raised shadow-hair divide-y divide-line">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!settings?.autoAccept}
+            onClick={() => onToggleAutoAccept(!settings?.autoAccept)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-t-[14px] transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">自动接收文件</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">关闭时会弹窗询问是否接收（收藏的设备总是自动接收）</div>
+            </div>
+            <Toggle checked={!!settings?.autoAccept} />
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!settings?.alwaysOnTop}
+            onClick={() => onToggleAlwaysOnTop(!settings?.alwaysOnTop)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">窗口置顶</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">传文件时不被别的窗口挡住</div>
+            </div>
+            <Toggle checked={!!settings?.alwaysOnTop} />
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!settings?.autoStart}
+            onClick={() => onToggleAutostart(!settings?.autoStart)}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">开机自启</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">登录后自动启动并隐藏到托盘</div>
+            </div>
+            <Toggle checked={!!settings?.autoStart} />
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={theme === "dark"}
+            onClick={onToggleTheme}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-b-[14px] transition-colors hover:bg-accent-soft/40"
+          >
+            <div>
+              <div className="text-[13px] text-ink">深色模式</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">夜间使用更护眼</div>
+            </div>
+            <Toggle checked={theme === "dark"} />
+          </button>
+        </div>
+
+        <div className="mt-4 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[13px] text-ink">本机连接码</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">
+                对方在「连接码」里输入这 6 位数字就能连到你
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="num font-mono text-[19px] tracking-[0.22em] text-accent">
+                {settings?.code || "——————"}
+              </span>
+              <Tooltip content="换一个连接码">
+                <Button
+                  size="sm"
+                  isIconOnly
+                  variant="flat"
+                  className="w-8 h-8 min-w-0 bg-surface text-ink-soft shadow-hair data-[hover=true]:text-accent"
+                  onPress={onRegenerateCode}
+                >
+                  <IconRefresh size={14} />
+                </Button>
+              </Tooltip>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-[14px] bg-raised ring-1 ring-warning/25 px-3.5 py-3 text-[11.5px] leading-relaxed text-[color:var(--ink-2)]">
+          <span className="font-medium text-[color:var(--warning-fg)]">对方连不上？</span> 请在本机放行防火墙 53317 端口（TCP + UDP）。首次运行 Windows 会弹窗询问，
+          勾选「专用网络」并允许即可。
+        </div>
+
+        <div className="mt-3 mb-1 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink-mute mb-2">
+            <IconShield size={13} /> 关于
+          </div>
+          <div className="space-y-1">
+            {info.map(([k, v]) => (
+              <div key={k} className="flex gap-2 text-[11.5px]">
+                <span className="text-ink-mute w-[68px] shrink-0">{k}</span>
+                <span className="num text-ink-soft break-all font-mono">{v}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2.5 text-[11px] text-ink-mute leading-relaxed">
+            LanSend {version ? `v${version}` : ""} · 基于 LocalSend 协议的二次开发版本（Apache-2.0）。传输全程只走局域网，
+            使用自签证书的 HTTPS 加密，不依赖任何云服务。
+          </p>
+        </div>
+      </SheetBody>
+      <SheetFoot>
+        <Button variant="light" className="text-ink-soft text-[13px]" onPress={onClose}>
+          关闭
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* ---------------------------------------------------------------- history */
+
+type HistoryRow = {
+  id: string;
+  name: string;
+  size: number;
+  path: string;
+  dir: string;
+  ts: number;
+  device: string;
+};
+
+/** 传输历史：直接从聊天记录里筛「已完成的文件」，不额外存库 */
+export function HistoryModal({
+  isOpen,
+  onClose,
+  messages,
+  devices,
+  onOpenFile,
+  onReveal,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  messages: Record<string, Message[]>;
+  devices: Device[];
+  onOpenFile: (p: string) => void;
+  onReveal: (p: string) => void;
+}) {
+  const [filter, setFilter] = useState<"all" | "in" | "out">("all");
+
+  const rows = useMemo(() => {
+    const out: HistoryRow[] = [];
+    for (const [deviceId, list] of Object.entries(messages)) {
+      const dev = devices.find((d) => d.id === deviceId);
+      for (const m of list) {
+        if (m.kind !== "file") continue;
+        for (const f of m.files) {
+          if (f.status !== "done") continue;
+          out.push({
+            id: `${m.id}-${f.id}`,
+            name: f.name,
+            size: f.size,
+            path: f.path,
+            dir: m.dir,
+            ts: m.ts,
+            device: dev?.alias ?? "已移除的设备",
+          });
+        }
+      }
+    }
+    out.sort((a, b) => b.ts - a.ts);
+    return out.filter((r) => (filter === "all" ? true : r.dir === filter));
+  }, [messages, devices, filter]);
+
+  const totalSize = rows.reduce((s, r) => s + r.size, 0);
+
+  return (
+    <Sheet open={isOpen} onClose={onClose} width={580} label="传输历史">
+      <SheetHead
+        icon={<IconHistory size={16} />}
+        title="传输历史"
+        desc={`本机记录里已完成的文件 · ${rows.length} 个 · ${humanSize(totalSize)}`}
+        onClose={onClose}
+      />
+      <SheetBody>
+        <div className="flex items-center gap-1.5">
+          {(
+            [
+              ["all", "全部"],
+              ["in", "接收"],
+              ["out", "发送"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setFilter(k)}
+              className={[
+                "h-7 px-3 rounded-full text-[12px] transition-colors",
+                filter === k
+                  ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
+                  : "bg-raised text-ink-soft ring-1 ring-[color:var(--line)] hover:text-ink",
+              ].join(" ")}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="ml-auto text-[11px] text-ink-mute">只保留最近 400 条消息</span>
+        </div>
+
+        <div className="mt-3 rounded-[14px] bg-raised shadow-hair divide-y divide-line max-h-[320px] overflow-y-auto">
+          {rows.length === 0 && (
+            <div className="px-3 py-10 text-center text-[12px] text-ink-mute">
+              还没有传过文件。发一个试试？
+            </div>
+          )}
+          {rows.map((r) => (
+            <div key={r.id} className="flex items-center gap-2.5 px-3 py-2">
+              <span
+                className={[
+                  "h-7 w-7 shrink-0 rounded-[9px] flex items-center justify-center",
+                  r.dir === "in" ? "bg-success/10 text-success" : "bg-accent-soft text-accent",
+                ].join(" ")}
+              >
+                {r.dir === "in" ? <IconDownload size={14} /> : <IconUpload size={14} />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12.5px] truncate" title={r.name}>
+                  {r.name}
+                </span>
+                <span className="num block text-[11px] text-ink-mute truncate">
+                  {r.device} · {humanSize(r.size)} · {timeLabel(r.ts)}
+                </span>
+              </span>
+              <span className="flex items-center gap-0.5 shrink-0">
+                <Tooltip content="打开">
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant="light"
+                    className="w-7 h-7 min-w-0 text-ink-mute hover:text-accent"
+                    onPress={() => onOpenFile(r.path)}
+                  >
+                    <IconFolderOpen size={14} />
+                  </Button>
+                </Tooltip>
+                <Tooltip content="在文件夹中显示">
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant="light"
+                    className="w-7 h-7 min-w-0 text-ink-mute hover:text-accent"
+                    onPress={() => onReveal(r.path)}
+                  >
+                    <IconFolder size={14} />
+                  </Button>
+                </Tooltip>
+              </span>
+            </div>
+          ))}
+        </div>
+      </SheetBody>
+      <SheetFoot>
+        <Button variant="light" className="text-ink-soft text-[13px]" onPress={onClose}>
+          关闭
+        </Button>
+      </SheetFoot>
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ toast */
+
+export function Toast({ text, type }: { text: string; type: "ok" | "err" | "info" }) {
+  const skin =
+    type === "err"
+      ? "bg-danger text-white"
+      : type === "ok"
+        ? "bg-[var(--ink)] text-[var(--surface)]"
+        : "bg-surface text-ink shadow-float";
+  return (
+    <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] pointer-events-none">
+      <div className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-[12.5px] shadow-float ${skin}`}>
+        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+        {text}
+      </div>
+    </div>
+  );
+}
+
+export function SpinnerOverlay({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <div className="fixed inset-0 z-[90] bg-[color:var(--canvas)]/70 flex items-center justify-center">
+      <Spinner color="primary" />
+    </div>
+  );
+}
+

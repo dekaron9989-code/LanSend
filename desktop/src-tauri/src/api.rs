@@ -1,0 +1,660 @@
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::StreamExt;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use rustls::ServerConfig;
+use serde::Deserialize;
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+
+use crate::model::*;
+use crate::state::{AppState, Session, SessionFile};
+use crate::util;
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/localsend/v2/info", get(info_handler))
+        .route("/api/localsend/v2/register", post(register_handler))
+        .route("/api/localsend/v2/prepare-upload", post(prepare_upload))
+        .route("/api/localsend/v2/upload", post(upload))
+        .route("/api/localsend/v2/cancel", post(cancel))
+        .route("/api/linsend/message", post(recv_message))
+        .route("/api/linsend/clipboard", post(recv_clipboard))
+        .route("/api/linsend/ping", get(|| async { "linsend-ok" }))
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .with_state(state)
+}
+
+pub async fn serve(state: Arc<AppState>, listener: TcpListener, tls: Arc<ServerConfig>) {
+    crate::debug_log("api::serve enter");
+    let app = router(state);
+    loop {
+        let (stream, peer) = match listener.accept().await {
+            Ok(v) => v,
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                continue;
+            }
+        };
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls.clone());
+        let app = app.clone();
+        tokio::spawn(async move {
+            let tls_stream = match acceptor.accept(stream).await {
+                Ok(s) => s,
+                Err(e) => {
+                    crate::debug_log(&format!("tls accept failed {}: {e}", peer.ip()));
+                    return;
+                }
+            };
+            let io = TokioIo::new(tls_stream);
+            let service = hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
+                let app = app.clone();
+                req.extensions_mut().insert(ConnectInfo(peer));
+                async move {
+                    use tower::ServiceExt;
+                    let body = req.map(Body::new);
+                    app.oneshot(body).await
+                }
+            });
+            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
+                .serve_connection(io, service)
+                .await;
+        });
+    }
+}
+
+async fn info_handler(State(st): State<Arc<AppState>>) -> Json<Info> {
+    let mut info = st.info_snapshot().await;
+    info.announce = None;
+    Json(info)
+}
+
+async fn register_handler(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(st): State<Arc<AppState>>,
+    Json(info): Json<Info>,
+) -> Response {
+    if info.fingerprint.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let me = st.info_snapshot().await;
+    if info.fingerprint != me.fingerprint {
+        st.upsert_device(&info, &addr.ip().to_string(), false).await;
+    }
+    // LocalSend 1.19 起的客户端会把 /register 的应答体反序列化成 RegisterResponseDtoV2，
+    // 空 body 会被判成「解析失败」→ 对端把本机当成不可达 → 扫描 0 台、手动连接报错。
+    Json(serde_json::json!({
+        "alias": me.alias,
+        "version": me.version,
+        "deviceModel": me.device_model,
+        "deviceType": me.device_type,
+        "fingerprint": me.fingerprint,
+        "download": me.download,
+    }))
+    .into_response()
+}
+
+async fn prepare_upload(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<PrepareUploadRequest>,
+) -> Response {
+    let mut info = req.info.clone();
+    if info.fingerprint.is_empty() {
+        info.fingerprint = format!("unknown-{}", addr.ip());
+    }
+    let dev = st
+        .upsert_device(&info, &addr.ip().to_string(), false)
+        .await;
+    let settings = st.settings_snapshot().await;
+    crate::debug_log(&format!(
+        "prepare-upload from {} files={} auto_accept={}",
+        addr.ip(),
+        req.files.len(),
+        settings.auto_accept
+    ));
+
+    if req.files.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let session_id = uuid::Uuid::new_v4().to_string();
+
+    // 对端发来的是「聊天消息」（单个文本文件 + preview）：直接进聊天流，不写成文件。
+    // 应答必须带上**真实的 sessionId**：LocalSend 1.19 的客户端把应答反序列化成
+    // `PrepareUploadResponseDtoV2 { session_id: String, ... }`，缺字段直接解码失败，
+    // 会让发送方「消息已收到却显示发送失败」。files 留空表示没有文件需要再上传。
+    if let Some(text) = message_preview_of(&req.files) {
+        let mut m = Message::new_text(&dev.id, "in", "text", &text);
+        m.state = "done".into();
+        st.push_message(m).await;
+        crate::debug_log(&format!(
+            "prepare-upload: message from {} ({} bytes)",
+            dev.alias,
+            text.len()
+        ));
+        return (
+            StatusCode::OK,
+            Json(PrepareUploadResponse {
+                session_id: Some(session_id.clone()),
+                files: HashMap::new(),
+                offsets: HashMap::new(),
+            }),
+        )
+            .into_response();
+    }
+    let msg_id = format!("in-{}", session_id);
+    let dir = PathBuf::from(&settings.download_dir).join(util::sanitize_file_name(&dev.alias));
+    let _ = std::fs::create_dir_all(&dir);
+
+    let mut msg = Message::new_text(&dev.id, "in", "file", "");
+    msg.id = msg_id.clone();
+    msg.state = "offered".into();
+
+    let mut session_files: HashMap<String, SessionFile> = HashMap::new();
+    let mut tokens: HashMap<String, String> = HashMap::new();
+    let mut offsets: HashMap<String, u64> = HashMap::new();
+    let mut total: u64 = 0;
+    let mut resume_total: u64 = 0;
+
+    for (fid, f) in req.files.iter() {
+        let rel = util::safe_rel(&f.file_name);
+        let name = rel.to_string_lossy().replace('\\', "/");
+        // 断点续传：同目录下有同 name/size 的 .part 就接着写，不再新开 (1).txt
+        let found = find_partial(&dir, &name, f.size);
+        let (target, offset) = match found {
+            Some((t, off)) => (t, off),
+            None => (util::unique_in(&dir, &rel), 0),
+        };
+        let token = util::rand_hex(8);
+        tokens.insert(fid.clone(), token.clone());
+        if offset > 0 {
+            offsets.insert(fid.clone(), offset);
+            resume_total += offset;
+        }
+        total += f.size;
+        msg.files.push(MsgFile {
+            id: fid.clone(),
+            name: name.clone(),
+            size: f.size,
+            path: target.to_string_lossy().to_string(),
+            transferred: offset,
+            status: "pending".into(),
+        });
+        session_files.insert(
+            fid.clone(),
+            SessionFile {
+                name,
+                size: f.size,
+                token,
+                msg_id: msg_id.clone(),
+                target,
+                offset,
+            },
+        );
+    }
+
+    let favorite = st.is_favorite(&dev.id).await;
+    let accepted = if settings.auto_accept || favorite {
+        true
+    } else {
+        notify(
+            &st,
+            "有人要给你发文件",
+            &format!("{} · {} 个文件", dev.alias, msg.files.len()),
+        );
+        let (tx, rx) = oneshot::channel::<bool>();
+        st.pending.lock().await.insert(session_id.clone(), tx);
+        st.emit(
+            "incoming",
+            serde_json::json!({
+                "requestId": session_id,
+                "device": dev.clone(),
+                "files": msg.files.clone(),
+                "total": total,
+                "resume": resume_total,
+            }),
+        );
+        crate::debug_log(&format!("emit incoming session={session_id}"));
+        match tokio::time::timeout(Duration::from_secs(300), rx).await {
+            Ok(Ok(v)) => v,
+            Ok(Err(e)) => {
+                crate::debug_log(&format!("answer channel error: {e}"));
+                false
+            }
+            Err(_) => {
+                crate::debug_log("answer timeout 300s");
+                false
+            }
+        }
+    };
+
+    if !accepted {
+        let mut sys = Message::new_text(&dev.id, "in", "system", "已拒绝对方发来的文件");
+        sys.state = "done".into();
+        st.push_message(sys).await;
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "message": "Declined" })),
+        )
+            .into_response();
+    }
+
+    msg.state = "receiving".into();
+    crate::debug_log(&format!("prepare-upload accepted session={session_id}"));
+    st.push_message(msg).await;
+    st.sessions.write().await.insert(
+        session_id.clone(),
+        Session {
+            device_id: dev.id.clone(),
+            device_alias: dev.alias.clone(),
+            files: session_files,
+        },
+    );
+
+    (
+        StatusCode::OK,
+        Json(PrepareUploadResponse {
+            session_id: Some(session_id),
+            files: tokens,
+            offsets,
+        }),
+    )
+        .into_response()
+}
+
+/// 判断这是不是一条「聊天消息」：单个文本文件、带 preview、且内容不超过 16KB。
+/// 判定规则与官方 LocalSend 的 `isMessageRequestOf` / `extractMessagePreview` 对齐。
+fn message_preview_of(files: &HashMap<String, FileDto>) -> Option<String> {
+    if files.len() != 1 {
+        return None;
+    }
+    let f = files.values().next()?;
+    // 协议 2.2 传 MIME（text/plain），老版本传枚举名（text），两种都算文字。
+    let is_text = f
+        .file_type
+        .as_deref()
+        .map(crate::is_text_type)
+        .unwrap_or(false);
+    if !is_text || f.size > 16 * 1024 {
+        return None;
+    }
+    f.preview.clone().filter(|p| !p.is_empty())
+}
+
+/* --------------------------------------------------------------- 断点续传 */
+
+/// .part 旁边写一份 sidecar 元信息，下次同文件（同名同大小）可接着续传。
+fn part_meta_path(target: &std::path::Path) -> PathBuf {
+    let mut s = target.as_os_str().to_os_string();
+    s.push(".part.meta");
+    PathBuf::from(s)
+}
+
+fn part_path(target: &std::path::Path) -> PathBuf {
+    let mut s = target.as_os_str().to_os_string();
+    s.push(".part");
+    PathBuf::from(s)
+}
+
+fn write_part_meta(target: &std::path::Path, name: &str, size: u64) {
+    let meta = serde_json::json!({ "name": name, "size": size });
+    let _ = std::fs::write(part_meta_path(target), meta.to_string());
+}
+
+/// 在 dir 里找 name+size 匹配的残留 .part，返回 (目标路径, 已写入字节数)
+fn find_partial(dir: &std::path::Path, name: &str, size: u64) -> Option<(PathBuf, u64)> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let is_meta = p
+            .file_name()
+            .map(|n| n.to_string_lossy().ends_with(".part.meta"))
+            .unwrap_or(false);
+        if !is_meta {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&p) else { continue };
+        let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        if meta.get("name").and_then(|v| v.as_str()) != Some(name)
+            || meta.get("size").and_then(|v| v.as_u64()) != Some(size)
+        {
+            continue;
+        }
+        let part = PathBuf::from(p.to_string_lossy().trim_end_matches(".meta"));
+        let Ok(md) = std::fs::metadata(&part) else { continue };
+        if md.len() > 0 && md.len() < size {
+            let target = PathBuf::from(part.to_string_lossy().trim_end_matches(".part"));
+            return Some((target, md.len()));
+        }
+    }
+    None
+}
+
+fn notify(st: &Arc<AppState>, title: &str, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    let _ = st
+        .app
+        .notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show();
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadQuery {
+    session_id: String,
+    file_id: String,
+    token: String,
+}
+
+async fn upload(
+    Query(q): Query<UploadQuery>,
+    State(st): State<Arc<AppState>>,
+    headers: axum::http::HeaderMap,
+    body: Body,
+) -> Response {
+    let (device_id, msg_id, target, expect_size, _name, file_offset) = {
+        let sessions = st.sessions.read().await;
+        let Some(session) = sessions.get(&q.session_id) else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        let Some(file) = session.files.get(&q.file_id) else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        if file.token != q.token {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        (
+            session.device_id.clone(),
+            file.msg_id.clone(),
+            file.target.clone(),
+            file.size,
+            file.name.clone(),
+            file.offset,
+        )
+    };
+
+    // 断点续传：优先用请求头里的 Range: bytes=N- ，否则用 prepare 阶段算出的 offset
+    let offset = headers
+        .get(axum::http::header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            v.strip_prefix("bytes=")?
+                .split('-')
+                .next()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+        })
+        .unwrap_or(file_offset)
+        .min(expect_size);
+
+    if let Some(parent) = target.parent() {
+        let _ = tokio::fs::create_dir_all(parent).await;
+    }
+    crate::debug_log(&format!(
+        "upload start session={} file={} expect={} offset={} -> {}",
+        q.session_id,
+        q.file_id,
+        expect_size,
+        offset,
+        target.display()
+    ));
+    let tmp = part_path(&target);
+    write_part_meta(&target, &_name, expect_size);
+
+    let opened = if offset > 0 {
+        tokio::fs::OpenOptions::new().append(true).open(&tmp).await
+    } else {
+        tokio::fs::File::create(&tmp).await
+    };
+    let mut file = match opened {
+        Ok(f) => f,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "message": e.to_string() })),
+            )
+                .into_response()
+        }
+    };
+
+    use tokio::io::AsyncWriteExt;
+    let mut stream = body.into_data_stream();
+    let mut written: u64 = 0;
+    let expect_rest = expect_size.saturating_sub(offset);
+    let mut last_emit = std::time::Instant::now();
+    let mut failed: Option<String> = None;
+    let fid0 = q.file_id.clone();
+    if offset > 0 {
+        let fid = fid0.clone();
+        st.update_message(&device_id, &msg_id, |m| {
+            if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                f.transferred = offset;
+                f.status = "sending".into();
+            }
+        })
+        .await;
+    }
+
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(bytes) => {
+                if let Err(e) = file.write_all(&bytes).await {
+                    failed = Some(e.to_string());
+                    break;
+                }
+                written += bytes.len() as u64;
+                if last_emit.elapsed().as_millis() >= 120 {
+                    last_emit = std::time::Instant::now();
+                    let fid = q.file_id.clone();
+                    let done = written >= expect_rest && expect_rest > 0;
+                    let total_now = offset + written;
+                    st.update_message(&device_id, &msg_id, |m| {
+                        if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                            f.transferred = total_now;
+                            f.status = if done { "done".into() } else { "sending".into() };
+                        }
+                    })
+                    .await;
+                }
+            }
+            Err(e) => {
+                failed = Some(e.to_string());
+                break;
+            }
+        }
+    }
+
+    let _ = file.flush().await;
+    drop(file);
+
+    // 失败时**保留** .part，下次同文件可续传（P1 断点续传）
+    if let Some(err) = failed {
+        let fid = q.file_id.clone();
+        st.update_message(&device_id, &msg_id, |m| {
+            if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                f.status = "failed".into();
+                f.transferred = offset + written;
+            }
+        })
+        .await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "message": err })),
+        )
+            .into_response();
+    }
+
+    if expect_size > 0 && written != expect_rest {
+        let fid = q.file_id.clone();
+        st.update_message(&device_id, &msg_id, |m| {
+            if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                f.status = "failed".into();
+                f.transferred = offset + written;
+            }
+        })
+        .await;
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "message": "size mismatch" })),
+        )
+            .into_response();
+    }
+
+    let _ = tokio::fs::rename(&tmp, &target).await;
+    let _ = tokio::fs::remove_file(part_meta_path(&target)).await;
+
+    let fid = q.file_id.clone();
+    let total_written = offset + written;
+    st.update_message(&device_id, &msg_id, |m| {
+        if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+            f.transferred = total_written;
+            f.status = "done".into();
+        }
+        let all_done = m.files.iter().all(|f| f.status == "done");
+        if all_done {
+            m.state = "done".into();
+            m.ts = util::now_ms();
+        }
+    })
+    .await;
+
+    // Clean up the session once every file has arrived.
+    let finished = {
+        let sessions = st.sessions.read().await;
+        sessions
+            .get(&q.session_id)
+            .map(|s| {
+                s.files
+                    .values()
+                    .all(|f| f.target.exists())
+            })
+            .unwrap_or(false)
+    };
+    if finished {
+        st.sessions.write().await.remove(&q.session_id);
+        st.emit("received", serde_json::json!({ "deviceId": device_id }));
+    }
+
+    StatusCode::OK.into_response()
+}
+
+async fn cancel(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> StatusCode {
+    if let Some(session_id) = q.get("sessionId") {
+        let removed = st.sessions.write().await.remove(session_id);
+        if let Some(session) = removed {
+            let msg_id = format!("in-{}", session_id);
+            st.update_message(&session.device_id, &msg_id, |m| {
+                m.state = "failed".into();
+                for f in m.files.iter_mut() {
+                    if f.status != "done" {
+                        f.status = "failed".into();
+                    }
+                }
+            })
+            .await;
+        }
+        StatusCode::OK
+    } else {
+        StatusCode::BAD_REQUEST
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IncomingMessage {
+    #[serde(default)]
+    info: Info,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    ts: i64,
+}
+
+async fn recv_message(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(st): State<Arc<AppState>>,
+    Json(body): Json<IncomingMessage>,
+) -> StatusCode {
+    if body.info.fingerprint.is_empty() || body.text.is_empty() {
+        return StatusCode::BAD_REQUEST;
+    }
+    let me = st.info_snapshot().await;
+    if body.info.fingerprint == me.fingerprint {
+        return StatusCode::OK;
+    }
+    let dev = st
+        .upsert_device(&body.info, &addr.ip().to_string(), false)
+        .await;
+    let mut msg = Message::new_text(&dev.id, "in", "text", &body.text);
+    if body.ts > 0 {
+        msg.ts = body.ts;
+    }
+    st.push_message(msg).await;
+    notify(&st, &format!("{} 发来消息", dev.alias), &body.text);
+    st.emit("notify", serde_json::json!({ "kind": "message", "deviceId": dev.id, "text": body.text }));
+    StatusCode::OK
+}
+
+async fn recv_clipboard(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(st): State<Arc<AppState>>,
+    Json(body): Json<IncomingMessage>,
+) -> StatusCode {
+    if body.info.fingerprint.is_empty() || body.text.is_empty() {
+        return StatusCode::BAD_REQUEST;
+    }
+    let me = st.info_snapshot().await;
+    if body.info.fingerprint == me.fingerprint {
+        return StatusCode::OK;
+    }
+    let dev = st
+        .upsert_device(&body.info, &addr.ip().to_string(), false)
+        .await;
+
+    let settings = st.settings_snapshot().await;
+    let text = body.text.clone();
+    if settings.clipboard_sync {
+        let text_for_clip = text.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(text_for_clip);
+            }
+        })
+        .await;
+        let mut clip = st.clip.lock().await;
+        clip.last = text.clone();
+        clip.mute_next = true;
+    }
+
+    st.add_clip(ClipItem {
+        id: uuid::Uuid::new_v4().to_string(),
+        text: text.clone(),
+        dir: "in".into(),
+        from: dev.alias.clone(),
+        ts: util::now_ms(),
+    })
+    .await;
+    st.emit(
+        "notify",
+        serde_json::json!({ "kind": "clipboard", "deviceId": dev.id, "text": text }),
+    );
+    let mut bubble = Message::new_text(&dev.id, "in", "clipboard", &text);
+    bubble.state = "done".into();
+    st.push_message(bubble).await;
+    StatusCode::OK
+}

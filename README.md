@@ -1,0 +1,69 @@
+# LanSend
+
+把「选文件 → 等对方接收」的局域网互传，改成**像微信一样按设备聊天**：桌面端与安卓端互通，文字和文件混排，同一个 Wi-Fi 下直传，不经过任何服务器。
+
+- **桌面端**：Rust + Tauri 2 + React/HeroUI（Windows，NSIS 安装包）
+- **安卓端**：Flutter（基于 [LocalSend](https://github.com/localsend/localsend) 1.19.1 二次开发，`com.lansend.app`）
+- **协议**：LocalSend Protocol v2 / v2.2 兼容（HTTPS 自签证书 + UDP 组播发现，端口 53317）
+
+## 目录
+
+```
+desktop/   桌面端源码（Tauri 2 + Rust 后端 + React 界面）
+android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 Android 目标）
+```
+
+## 功能
+
+| | 桌面端 | 安卓端 |
+| --- | --- | --- |
+| 聊天式会话（文字 + 文件混排） | ✅ | ✅ |
+| 局域网自动发现 / 手动 IP / 6 位连接码 | ✅ | ✅ |
+| 跨网段 TCP 扫描 | ✅ | ✅ |
+| 拖拽 / 粘贴文件即发送 | ✅ | — |
+| 图片直接预览，双击用系统看图器打开 | ✅ | ✅ |
+| 断点续传（`.part` + Range） | ✅ | LocalSend 原生 |
+| 失败单条重试 | ✅ | ✅ |
+| 离线设备保留（显示上次在线时间） | ✅ | — |
+| 只能运行一个实例 | ✅ | — |
+| 按品牌显示设备图标 | ✅ | — |
+| 深色/浅色主题、托盘、开机自启 | ✅ | ✅ |
+
+## 构建
+
+### 桌面端
+
+需要 Rust（stable）、Node 18+、MSVC 工具链。
+
+```powershell
+cd desktop
+npm install
+npm run tauri build
+# 产物：src-tauri/target/release/LanSend.exe
+#       src-tauri/target/release/bundle/nsis/LanSend_<version>_x64-setup.exe
+```
+
+### 安卓端
+
+需要 JDK 17、Flutter 3.x、Android SDK、Rust（`cargo-ndk` / `flutter_rust_bridge`）。
+
+```powershell
+cd android/app
+flutter pub get
+flutter build apk --release --target-platform android-arm64
+# 产物：build/app/outputs/flutter-apk/app-release.apk
+```
+
+签名配置在 `android/app/android/`（仓库里不含 keystore，按自己的证书填）。
+
+## 数据目录（桌面端）
+
+`%APPDATA%\LanSend\LinSend\`：`cert.der` / `key.der`（本机 TLS 身份，指纹即设备 id）、`settings.json`、`messages.json`、`devices.json`。
+升级安装不会清空这个目录（1.5.4 起刻意避开了 NSIS 会删除的 `%APPDATA%\<bundle identifier>` 路径）。
+
+## 许可
+
+- `desktop/`：MIT，见 `desktop/LICENSE`
+- `android/`：Apache License 2.0，源自 LocalSend，保留原许可与声明，见 `android/LICENSE` 与 `android/NOTICE`
+
+LanSend 与 LocalSend 官方无隶属关系；「LocalSend」是其各自权利人的商标。
