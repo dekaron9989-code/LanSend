@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
+import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
@@ -24,12 +25,12 @@ import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
-/// LanSend 会话页：聊天式收发（文字按 txt 走标准协议，与桌面端 / LocalSend 互通）。
+/// LanShare 会话页：聊天式收发（文字按 txt 走标准协议，与桌面端 / LocalSend 互通）。
 class LinsendChatPage extends StatefulWidget {
   final Device? device;
   final ChatPeer peer;
 
-  /// 系统「分享到 LanSend」进来的文件：进来就自动发一次
+  /// 系统「分享到 LanShare」进来的文件：进来就自动发一次
   final List<CrossFile> sharedFiles;
 
   const LinsendChatPage({required this.device, required this.peer, this.sharedFiles = const [], super.key});
@@ -134,7 +135,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     } catch (_) {}
     if (!mounted) return;
     setState(() => _reconnecting = false);
-    if (!_online) showLsToast(context, '还没找到该设备，确认对方打开了 LanSend', error: true);
+    if (!_online) showLsToast(context, '还没找到该设备，确认对方打开了 LanShare', error: true);
   }
 
   Future<void> _sendText() async {
@@ -142,7 +143,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     if (text.isEmpty || _sending || !_online) return;
     _controller.clear();
     final now = DateTime.now();
-    final name = 'LanSend-消息-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}.txt';
+    final name = 'LanShare-消息-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}.txt';
     final bytes = utf8.encode(text);
     final bubble = ChatMessage(
       id: '${now.microsecondsSinceEpoch}',
@@ -215,7 +216,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     if (message.kind == ChatMessageKind.text) {
       final bytes = utf8.encode(message.text ?? '');
       ChatStore.instance.markResending(_fp, message.id);
-      await _send([_textFile(message.fileName ?? 'LanSend-消息.txt', bytes)], [message]);
+      await _send([_textFile(message.fileName ?? 'LanShare-消息.txt', bytes)], [message]);
       return;
     }
     final path = message.localPath;
@@ -283,7 +284,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       ok = added.every(_isSuccess);
     } catch (e) {
       ok = false;
-      debugPrint('LanSend send failed: $e');
+      debugPrint('LanShare send failed: $e');
     }
     for (final b in bubbles) {
       ChatStore.instance.updateMessageStatus(_fp, b.id, ok ? ChatMessageStatus.done : ChatMessageStatus.failed);
@@ -361,8 +362,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       animation: ChatStore.instance,
       builder: (context, _) {
         final messages = ChatStore.instance.messagesOf(_fp);
-        return Scaffold(
-          backgroundColor: ls.bg,
+        final Widget scaffold = Scaffold(
+          backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
           appBar: PreferredSize(
             preferredSize: const Size.fromHeight(64),
             child: _Header(
@@ -447,6 +448,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
             ],
           ),
         );
+        return ls.isFx ? LsBackdrop(child: scaffold) : scaffold;
       },
     );
   }
@@ -479,8 +481,21 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final borderColor = ls.isPixel
+        ? LsColor.pixelInk
+        : ls.isNeon
+            ? LsColor.neonCyan.withValues(alpha: 0.28)
+            : ls.isHolo
+                ? LsColor.holoInk
+                : ls.isAurora
+                    ? Colors.white.withValues(alpha: 0.75)
+                    : null;
+    final borderWidth = ls.isPixel || ls.isHolo ? 2.0 : 1.2;
     return Container(
-      color: ls.bg,
+      decoration: BoxDecoration(
+        color: ls.isFx ? Colors.transparent : ls.bg,
+        border: borderColor == null ? null : Border(bottom: BorderSide(color: borderColor, width: borderWidth)),
+      ),
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 8, left: 6, right: 10, bottom: 10),
       child: Row(
         children: [
@@ -499,23 +514,42 @@ class _Header extends StatelessWidget {
                   peer.alias,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.2),
+                  style: TextStyle(
+                    color: ls.text,
+                    fontSize: ls.isPixel ? 15 : 16,
+                    fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w600,
+                    height: 1.2,
+                    fontFamily: ls.isPixel ? kLsPixelFont : null,
+                    letterSpacing: ls.isNeon ? 0.8 : 0,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
+                  style: TextStyle(
+                    color: ls.textDim,
+                    fontSize: ls.isPixel ? 10.5 : 11.5,
+                    height: 1.2,
+                    fontFamily: ls.isPixel ? kLsPixelFont : ls.isNeon ? 'monospace' : null,
+                  ),
                 ),
               ],
             ),
           ),
           PopupMenuButton<String>(
             tooltip: '',
-            icon: Icon(Icons.more_horiz_rounded, color: ls.textDim),
-            color: ls.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ls.rMd)),
+            icon: Icon(Icons.more_horiz_rounded, color: ls.isNeon ? ls.accent : ls.textDim),
+            color: ls.isNeon ? const Color(0xFF0A1122) : ls.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : ls.isHolo ? 14 : Ls.rMd),
+              side: ls.isPixel || ls.isHolo
+                  ? BorderSide(color: ls.line, width: 2)
+                  : ls.isNeon
+                      ? BorderSide(color: ls.accent.withValues(alpha: 0.4), width: 1.2)
+                      : BorderSide.none,
+            ),
             onSelected: (v) {
               if (v == 'clear') onClear();
             },
@@ -546,14 +580,36 @@ class _EmptyHint extends StatelessWidget {
             Container(
               width: 62,
               height: 62,
-              decoration: BoxDecoration(color: ls.accentSoft, borderRadius: BorderRadius.circular(20)),
-              child: Icon(Icons.chat_bubble_outline_rounded, color: ls.accent, size: 28),
+              decoration: BoxDecoration(
+                color: ls.isPixel ? LsColor.pixelYellow : ls.isNeon ? ls.accent.withValues(alpha: 0.10) : ls.isAurora ? const Color(0xD9FFFFFF) : ls.isHolo ? null : ls.accentSoft,
+                gradient: ls.isHolo ? LsColor.holoGrad2 : null,
+                borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : 20),
+                border: ls.isPixel
+                    ? Border.all(color: LsColor.pixelInk, width: 2)
+                    : ls.isHolo
+                        ? Border.all(color: LsColor.holoInk, width: 2)
+                        : ls.isNeon
+                            ? Border.all(color: ls.accent.withValues(alpha: 0.45))
+                            : ls.isAurora
+                                ? Border.all(color: Colors.white, width: 1.2)
+                                : null,
+                boxShadow: ls.isPixel
+                    ? const [BoxShadow(color: LsColor.pixelInk, offset: Offset(3, 3))]
+                    : ls.isHolo
+                        ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(3, 3))]
+                        : null,
+              ),
+              child: Icon(
+                Icons.chat_bubble_outline_rounded,
+                color: ls.isPixel || ls.isHolo ? LsColor.holoInk : ls.accent,
+                size: 28,
+              ),
             ),
             const SizedBox(height: 14),
             Text('和 $alias 的会话', style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             Text(
-              '文字会以 txt 经局域网直传，对方用 LanSend / LocalSend 都能收到。',
+              '文字会以 txt 经局域网直传，对方用 LanShare / LocalSend 都能收到。',
               textAlign: TextAlign.center,
               style: TextStyle(color: ls.textDim, fontSize: 12.5, height: 1.6),
             ),
@@ -588,9 +644,37 @@ class _TimeDivider extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Center(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(color: ls.surfaceAlt, borderRadius: BorderRadius.circular(999)),
-          child: Text(_label, style: TextStyle(color: ls.textDim, fontSize: 10.5, fontWeight: FontWeight.w500)),
+          padding: EdgeInsets.symmetric(horizontal: ls.isPixel ? 8 : 10, vertical: ls.isPixel ? 3 : 4),
+          decoration: BoxDecoration(
+            color: ls.isPixel
+                ? ls.surface
+                : ls.isNeon
+                    ? const Color(0xFF0A1322)
+                    : ls.isHolo
+                        ? Colors.white
+                        : ls.isAurora
+                            ? const Color(0xB8FFFFFF)
+                            : ls.surfaceAlt,
+            borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 4 : 999),
+            border: ls.isPixel
+                ? Border.all(color: LsColor.pixelInk, width: 1.8)
+                : ls.isHolo
+                    ? Border.all(color: LsColor.holoInk, width: 1.6)
+                    : ls.isNeon
+                        ? Border.all(color: ls.accent.withValues(alpha: 0.35))
+                        : null,
+            boxShadow: ls.isHolo ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(1.5, 1.5))] : null,
+          ),
+          child: Text(
+            _label,
+            style: TextStyle(
+              color: ls.isPixel || ls.isHolo ? LsColor.holoInk : ls.isNeon ? ls.accent.withValues(alpha: 0.85) : ls.textDim,
+              fontSize: ls.isPixel ? 10 : 10.5,
+              fontWeight: ls.isNeon || ls.isPixel ? FontWeight.w700 : FontWeight.w500,
+              fontFamily: ls.isPixel ? kLsPixelFont : ls.isNeon ? 'monospace' : null,
+              letterSpacing: ls.isNeon ? 0.5 : 0,
+            ),
+          ),
         ),
       ),
     );
@@ -615,18 +699,97 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final out = message.outgoing;
-    final radius = BorderRadius.only(      topLeft: const Radius.circular(16),
-      topRight: const Radius.circular(16),
-      bottomLeft: Radius.circular(out ? 16 : 5),
-      bottomRight: Radius.circular(out ? 5 : 16),
+    final outFg = ls.isHolo ? LsColor.holoInk : Colors.white;
+    final metaColor = out ? outFg.withValues(alpha: 0.72) : ls.textDim;
+
+    // 气泡材质（按主题包切换）
+    Color? bubbleBg;
+    Gradient? bubbleGradient;
+    Color? borderColor;
+    double borderWidth = 1;
+    List<BoxShadow>? shadow;
+    Radius rMain = const Radius.circular(16);
+    Radius rTail = const Radius.circular(5);
+
+    if (ls.isAurora) {
+      rMain = const Radius.circular(20);
+      rTail = const Radius.circular(6);
+      if (out) {
+        bubbleGradient = LinearGradient(colors: ls.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight);
+        borderColor = Colors.white.withValues(alpha: 0.38);
+        shadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))];
+      } else {
+        bubbleBg = const Color(0xD9FFFFFF);
+        borderColor = Colors.white;
+        borderWidth = 1.2;
+        shadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 4))];
+      }
+    } else if (ls.isNeon) {
+      rMain = const Radius.circular(4);
+      rTail = const Radius.circular(4);
+      if (out) {
+        bubbleGradient = const LinearGradient(colors: [Color(0xFFFF3D9A), Color(0xFF7A4DFF)], begin: Alignment.topLeft, end: Alignment.bottomRight);
+        borderColor = const Color(0xFFFF7DC0).withValues(alpha: 0.75);
+        borderWidth = 1.2;
+        shadow = [BoxShadow(color: const Color(0xFFFF3D9A).withValues(alpha: 0.30), blurRadius: 14, offset: const Offset(0, 4))];
+      } else {
+        bubbleBg = const Color(0xFF0D1526);
+        borderColor = ls.accent.withValues(alpha: 0.30);
+        borderWidth = 1;
+      }
+    } else if (ls.isPixel) {
+      rMain = const Radius.circular(3);
+      rTail = const Radius.circular(3);
+      borderColor = LsColor.pixelInk;
+      borderWidth = 2.2;
+      shadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(3, 3))];
+      bubbleBg = out ? LsColor.pixelBlue : ls.bubbleIn;
+    } else if (ls.isHolo) {
+      rMain = const Radius.circular(18);
+      rTail = const Radius.circular(5);
+      borderColor = LsColor.holoInk;
+      borderWidth = 2;
+      shadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(3, 3))];
+      if (out) {
+        bubbleGradient = const LinearGradient(colors: LsColor.holoColors, begin: Alignment.topLeft, end: Alignment.bottomRight);
+      } else {
+        bubbleBg = Colors.white;
+      }
+    } else {
+      if (out) {
+        bubbleGradient = LinearGradient(colors: ls.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight);
+        shadow = [BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.25), blurRadius: 14, offset: const Offset(0, 4))];
+      } else {
+        bubbleBg = ls.bubbleIn;
+        borderColor = ls.line;
+      }
+    }
+
+    final radius = BorderRadius.only(
+      topLeft: rMain,
+      topRight: rMain,
+      bottomLeft: out ? rMain : rTail,
+      bottomRight: out ? rTail : rMain,
     );
+
+    final isHardInk = ls.isPixel || ls.isHolo;
+    final fileFg = out ? outFg : (isHardInk ? const Color(0xFF17142B) : ls.accent);
+    final fileBoxBg = out
+        ? (ls.isHolo ? Colors.white.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.18))
+        : (ls.isPixel ? LsColor.pixelYellow : ls.isHolo ? const Color(0xFFF1EEFF) : ls.accentSoft);
+    final fileRadius = ls.isPixel ? 2.0 : ls.isNeon ? 4.0 : 10.0;
 
     final content = message.kind == ChatMessageKind.text
         ? GestureDetector(
             onLongPress: onCopy,
             child: Text(
               message.text ?? '',
-              style: TextStyle(color: out ? ls.bubbleOutText : ls.text, fontSize: 14.5, height: 1.45),
+              style: TextStyle(
+                color: out ? outFg : ls.text,
+                fontSize: ls.isPixel ? 13.5 : 14.5,
+                height: 1.45,
+                fontFamily: ls.isPixel ? kLsPixelFont : null,
+              ),
             ),
           )
         : GestureDetector(
@@ -637,7 +800,7 @@ class _Bubble extends StatelessWidget {
               children: [
                 if (_isImage) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 3 : 12),
                     child: Image.file(
                       File(message.localPath!),
                       width: 190,
@@ -650,70 +813,65 @@ class _Bubble extends StatelessWidget {
                   const SizedBox(height: 8),
                 ],
                 Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: out ? Colors.white.withValues(alpha: 0.18) : ls.accentSoft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.insert_drive_file_rounded,
-                    size: 18,
-                    color: out ? Colors.white : ls.accent,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        message.fileName ?? '文件',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: out ? ls.bubbleOutText : ls.text,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          height: 1.3,
-                        ),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: fileBoxBg,
+                        borderRadius: BorderRadius.circular(fileRadius),
+                        border: !out && isHardInk ? Border.all(color: const Color(0xFF17142B), width: 1.6) : null,
                       ),
-                      const SizedBox(height: 2),
-                      Row(
+                      child: Icon(
+                        Icons.insert_drive_file_rounded,
+                        size: 18,
+                        color: fileFg,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            message.fileSize.asReadableFileSize,
+                            message.fileName ?? '文件',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: out ? Colors.white.withValues(alpha: 0.8) : ls.textDim,
-                              fontSize: 11.5,
-                              height: 1.2,
+                              color: out ? outFg : ls.text,
+                              fontSize: ls.isPixel ? 12.5 : 13.5,
+                              fontWeight: isHardInk ? FontWeight.w700 : FontWeight.w500,
+                              height: 1.3,
+                              fontFamily: ls.isPixel ? kLsPixelFont : null,
                             ),
                           ),
-                          if (!out && message.localPath != null) ...[
-                            const SizedBox(width: 6),
-                            Icon(Icons.open_in_new_rounded, size: 11, color: ls.accent),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                message.fileSize.asReadableFileSize,
+                                style: TextStyle(
+                                  color: out ? outFg.withValues(alpha: 0.8) : ls.textDim,
+                                  fontSize: 11.5,
+                                  height: 1.2,
+                                ),
+                              ),
+                              if (!out && message.localPath != null) ...[
+                                const SizedBox(width: 6),
+                                Icon(Icons.open_in_new_rounded, size: 11, color: isHardInk ? const Color(0xFF17142B) : ls.accent),
+                              ],
+                            ],
+                          ),
+                          if (message.status == ChatMessageStatus.sending) ...[
+                            const SizedBox(height: 6),
+                            LsProgress(value: 0, height: 5, animated: true),
                           ],
                         ],
                       ),
-                      if (message.status == ChatMessageStatus.sending) ...[
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            minHeight: 3,
-                            backgroundColor: out ? Colors.white.withValues(alpha: 0.25) : ls.surfaceAlt,
-                            valueColor: AlwaysStoppedAnimation<Color>(out ? Colors.white : ls.accent),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                    ),
                   ],
                 ),
               ],
@@ -725,15 +883,13 @@ class _Bubble extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+        padding: EdgeInsets.fromLTRB(ls.isPixel ? 12 : 14, ls.isPixel ? 9 : 10, ls.isPixel ? 12 : 14, 8),
         decoration: BoxDecoration(
-          gradient: out ? LinearGradient(colors: ls.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
-          color: out ? null : ls.bubbleIn,
+          gradient: bubbleGradient,
+          color: bubbleBg,
           borderRadius: radius,
-          border: out ? null : Border.all(color: ls.line),
-          boxShadow: out
-              ? [BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.25), blurRadius: 14, offset: const Offset(0, 4))]
-              : null,
+          border: borderColor == null ? null : Border.all(color: borderColor, width: borderWidth),
+          boxShadow: shadow,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -747,19 +903,20 @@ class _Bubble extends StatelessWidget {
                 Text(
                   _hhmm(message.time),
                   style: TextStyle(
-                    color: out ? Colors.white.withValues(alpha: 0.72) : ls.textDim,
+                    color: metaColor,
                     fontSize: 10.5,
                     height: 1.2,
+                    fontFamily: ls.isNeon ? 'monospace' : null,
                   ),
                 ),
                 if (out) ...[
                   const SizedBox(width: 5),
-                  GestureDetector(onTap: message.status == ChatMessageStatus.failed ? onRetry : null, child: _statusIcon(message.status)),
+                  GestureDetector(onTap: message.status == ChatMessageStatus.failed ? onRetry : null, child: _statusIcon(message.status, outFg)),
                   if (message.status == ChatMessageStatus.done) ...[
                     const SizedBox(width: 3),
                     Text(
                       message.kind == ChatMessageKind.file ? '已接收' : '已送达',
-                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 10.5, height: 1.2),
+                      style: TextStyle(color: outFg.withValues(alpha: 0.82), fontSize: 10.5, height: 1.2),
                     ),
                   ],
                 ],
@@ -771,21 +928,21 @@ class _Bubble extends StatelessWidget {
     );
   }
 
-  Widget _statusIcon(ChatMessageStatus status) {
+  Widget _statusIcon(ChatMessageStatus status, Color fg) {
     switch (status) {
       case ChatMessageStatus.sending:
         return SizedBox(
           width: 9,
           height: 9,
-          child: CircularProgressIndicator(strokeWidth: 1.4, color: Colors.white.withValues(alpha: 0.8)),
+          child: CircularProgressIndicator(strokeWidth: 1.4, color: fg.withValues(alpha: 0.8)),
         );
       case ChatMessageStatus.done:
-        return Icon(Icons.check_rounded, size: 12, color: Colors.white.withValues(alpha: 0.85));
+        return Icon(Icons.check_rounded, size: 12, color: fg.withValues(alpha: 0.85));
       case ChatMessageStatus.failed:
         return Container(
           padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
-          child: const Icon(Icons.priority_high_rounded, size: 11, color: Colors.white),
+          decoration: BoxDecoration(color: fg.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
+          child: Icon(Icons.priority_high_rounded, size: 11, color: fg),
         );
     }
   }
@@ -824,9 +981,123 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // ---- 左侧加号按钮 ----
+    Color attachBg;
+    Color attachBorder;
+    double attachBorderW = 1;
+    double attachRadius = 14;
+    List<BoxShadow>? attachShadow;
+    Color attachFg = enabled ? ls.accent : ls.textDim;
+    if (ls.isAurora) {
+      attachBg = const Color(0xD9FFFFFF);
+      attachBorder = Colors.white;
+      attachBorderW = 1.2;
+      attachRadius = 999;
+      attachShadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 3))];
+      attachFg = enabled ? ls.accent : ls.textDim;
+    } else if (ls.isNeon) {
+      attachBg = const Color(0xFF0A1322);
+      attachBorder = ls.accent.withValues(alpha: 0.40);
+      attachBorderW = 1.2;
+      attachRadius = 6;
+      attachFg = enabled ? LsColor.neonCyan : ls.textDim;
+    } else if (ls.isPixel) {
+      attachBg = ls.surface;
+      attachBorder = LsColor.pixelInk;
+      attachBorderW = 2;
+      attachRadius = 3;
+      attachShadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2, 2))];
+      attachFg = enabled ? LsColor.pixelInk : ls.textDim;
+    } else if (ls.isHolo) {
+      attachBg = Colors.white;
+      attachBorder = LsColor.holoInk;
+      attachBorderW = 2;
+      attachRadius = 999;
+      attachShadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))];
+      attachFg = enabled ? LsColor.holoInk : ls.textDim;
+    } else {
+      attachBg = ls.surface;
+      attachBorder = ls.line;
+    }
+
+    // ---- 中间输入框 ----
+    Color fieldBg = ls.field;
+    Color fieldBorder = ls.line;
+    double fieldBorderW = 1;
+    double fieldRadius = 14;
+    List<BoxShadow>? fieldShadow;
+    if (ls.isAurora) {
+      fieldBg = const Color(0xD9FFFFFF);
+      fieldBorder = const Color(0xF2FFFFFF);
+      fieldBorderW = 1.2;
+      fieldRadius = 22;
+      fieldShadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.10), blurRadius: 10, offset: const Offset(0, 3))];
+    } else if (ls.isNeon) {
+      fieldBg = const Color(0xFF0A1322);
+      fieldBorder = ls.accent.withValues(alpha: 0.36);
+      fieldBorderW = 1.2;
+      fieldRadius = 8;
+    } else if (ls.isPixel) {
+      fieldBg = ls.surface;
+      fieldBorder = LsColor.pixelInk;
+      fieldBorderW = 2;
+      fieldRadius = 3;
+      fieldShadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2.5, 2.5))];
+    } else if (ls.isHolo) {
+      fieldBg = Colors.white;
+      fieldBorder = LsColor.holoInk;
+      fieldBorderW = 2;
+      fieldRadius = 999;
+      fieldShadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(2.5, 2.5))];
+    }
+
+    // ---- 右侧发送按钮 ----
+    Color? sendBg;
+    Gradient? sendGradient;
+    Color sendBorder = Colors.transparent;
+    double sendBorderW = 1;
+    double sendRadius = 14;
+    List<BoxShadow>? sendShadow;
+    Color sendFg = Colors.white;
+    if (ls.isAurora) {
+      sendRadius = 999;
+      sendGradient = enabled ? ls.grad : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
+      sendBorder = Colors.white.withValues(alpha: 0.4);
+      sendFg = enabled ? Colors.white : ls.textDim;
+      if (enabled) sendShadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.32), blurRadius: 12, offset: const Offset(0, 4))];
+    } else if (ls.isNeon) {
+      sendRadius = 6;
+      sendBg = enabled ? LsColor.neonCyan : ls.surfaceAlt;
+      sendBorder = enabled ? LsColor.neonCyan : ls.line;
+      sendBorderW = 1.2;
+      sendFg = enabled ? const Color(0xFF04121A) : ls.textDim;
+      if (enabled) sendShadow = [BoxShadow(color: LsColor.neonCyan.withValues(alpha: 0.42), blurRadius: 12, offset: const Offset(0, 3))];
+    } else if (ls.isPixel) {
+      sendRadius = 3;
+      sendBg = enabled ? LsColor.pixelBlue : ls.surfaceAlt;
+      sendBorder = LsColor.pixelInk;
+      sendBorderW = 2;
+      sendFg = enabled ? Colors.white : ls.textDim;
+      if (enabled) sendShadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2, 2))];
+    } else if (ls.isHolo) {
+      sendRadius = 999;
+      sendGradient = enabled ? LsColor.holoGrad2 : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
+      sendBorder = LsColor.holoInk;
+      sendBorderW = 2;
+      sendFg = enabled ? LsColor.holoInk : ls.textDim;
+      if (enabled) sendShadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))];
+    } else {
+      sendGradient = LinearGradient(
+        colors: enabled ? ls.bubbleOut : [ls.surfaceAlt, ls.surfaceAlt],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      );
+      sendFg = enabled ? Colors.white : ls.textDim;
+    }
+
     return Container(
       padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 8),
-      color: ls.bg,
+      color: ls.isFx ? Colors.transparent : ls.bg,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -836,11 +1107,12 @@ class _Composer extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                color: ls.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: ls.line),
+                color: attachBg,
+                borderRadius: BorderRadius.circular(attachRadius),
+                border: Border.all(color: attachBorder, width: attachBorderW),
+                boxShadow: attachShadow,
               ),
-              child: Icon(Icons.add_rounded, size: 22, color: enabled ? ls.accent : ls.textDim),
+              child: Icon(Icons.add_rounded, size: 22, color: attachFg),
             ),
           ),
           const SizedBox(width: 8),
@@ -849,9 +1121,10 @@ class _Composer extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 42, maxHeight: 122),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: ls.field,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: ls.line),
+                color: fieldBg,
+                borderRadius: BorderRadius.circular(fieldRadius),
+                border: Border.all(color: fieldBorder, width: fieldBorderW),
+                boxShadow: fieldShadow,
               ),
               child: TextField(
                 controller: controller,
@@ -859,9 +1132,14 @@ class _Composer extends StatelessWidget {
                 minLines: 1,
                 maxLines: 5,
                 textInputAction: TextInputAction.newline,
-                style: TextStyle(color: ls.text, fontSize: 14.5, height: 1.4),
-                cursorColor: ls.accent,
-                cursorWidth: 1.6,
+                style: TextStyle(
+                  color: ls.text,
+                  fontSize: ls.isPixel ? 13 : 14.5,
+                  height: 1.4,
+                  fontFamily: ls.isPixel ? kLsPixelFont : null,
+                ),
+                cursorColor: ls.isPixel ? LsColor.pixelBlue : ls.accent,
+                cursorWidth: ls.isPixel ? 2.4 : 1.6,
                 decoration: InputDecoration(
                   isDense: true,
                   filled: false,
@@ -870,7 +1148,7 @@ class _Composer extends StatelessWidget {
                   focusedBorder: InputBorder.none,
                   disabledBorder: InputBorder.none,
                   hintText: enabled ? '发送消息…' : '设备不在线',
-                  hintStyle: TextStyle(color: ls.textDim, fontSize: 14),
+                  hintStyle: TextStyle(color: ls.textDim, fontSize: ls.isPixel ? 12.5 : 14),
                   contentPadding: const EdgeInsets.symmetric(vertical: 11),
                 ),
               ),
@@ -883,19 +1161,18 @@ class _Composer extends StatelessWidget {
               width: 42,
               height: 42,
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: enabled ? ls.bubbleOut : [ls.surfaceAlt, ls.surfaceAlt],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(14),
+                color: sendBg,
+                gradient: sendGradient,
+                borderRadius: BorderRadius.circular(sendRadius),
+                border: Border.all(color: sendBorder, width: sendBorderW),
+                boxShadow: sendShadow,
               ),
               child: sending
-                  ? const Padding(
-                      padding: EdgeInsets.all(13),
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  ? Padding(
+                      padding: const EdgeInsets.all(13),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: sendFg),
                     )
-                  : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
+                  : Icon(Icons.arrow_upward_rounded, color: sendFg, size: 20),
             ),
           ),
         ],

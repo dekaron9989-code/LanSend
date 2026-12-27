@@ -370,7 +370,7 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
 
     ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
 
-    // LanSend：分享进来的文件不直接进以前的「发送页」，而是暂存起来，
+    // LanShare：分享进来的文件不直接进以前的「发送页」，而是暂存起来，
     // 回到会话首页后由用户选一台设备，再在会话里发出去。
     final shared = ref.read(selectedSendingFilesProvider);
     if (shared.isNotEmpty) {

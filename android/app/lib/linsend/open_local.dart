@@ -48,7 +48,7 @@ Future<String?> resolveOpenablePath(
     final base = dir.trim().replaceAll(RegExp(r'[/\\]+$'), '');
     final file = File('$base/$fallbackName');
     if (file.existsSync()) return file.path;
-    final nested = File('$base/LanSend/$fallbackName');
+    final nested = File('$base/LanShare/$fallbackName');
     if (nested.existsSync()) return nested.path;
   }
   return null;

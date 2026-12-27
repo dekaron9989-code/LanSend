@@ -1,3 +1,14 @@
+## LanShare 1.6.0 (2026-12-27)
+
+- 更名：应用名 / 包名 / 界面文案统一为 LanShare（com.lanshare.app），聊天与会话记录一并迁移
+- 新增：设置里可选自定义保存位置（任意目录，含 SD 卡），可一键恢复默认下载目录
+- 新增：5 套主题包 —— 宣纸朱砂、雾霭柔光、曜石鎏金、深海荧光、雾蓝 M3（共 13 套）
+- 新增：「帮助与关于」内置页，使用说明 / 保存位置 / 协议 / 隐私 / 常见问题全部写在 App 内
+- 移除：不再跳转「原版设置」、官网、仓库、捐赠等外部入口
+- 主题状态改为单一版本化存储（lanshare.skinState.v2），旧键自动迁移，读坏值自动回退
+- 跟随系统「移除动画」自动停用主题动效，避免耗电与眩晕
+- 构建：仅发 arm64-v8a（补 64bit 特性声明），targetSdk 回落到 36 与 compileSdk 对齐
+
 ## 1.19.1 (2026-12-11)
 
 - feat: show a banner in the receive tab instead of a popup for what's new after an update (@Tienisto)

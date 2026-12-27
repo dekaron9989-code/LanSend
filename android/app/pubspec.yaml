@@ -4,7 +4,7 @@ homepage: https://localsend.org/
 publish_to: "none"
 resolution: workspace
 
-version: 1.4.1+8
+version: 1.6.0+10
 
 environment:
   flutter: ^3.41.0
@@ -117,7 +117,20 @@ flutter:
 
   assets:
     - assets/img/
+    - assets/fonts/
     - assets/CHANGELOG.md
+
+  # 像素电报（pixel）主题字体：Zpix 中文像素体 / Press Start 2P 标题 / Silkscreen 小标签
+  fonts:
+    - family: Zpix
+      fonts:
+        - asset: assets/fonts/zpix.ttf
+    - family: PressStart
+      fonts:
+        - asset: assets/fonts/press.ttf
+    - family: Silkscreen
+      fonts:
+        - asset: assets/fonts/silkscreen.ttf
 
 flutter_gen:
   line_length: 150

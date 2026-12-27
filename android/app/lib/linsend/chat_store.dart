@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// LanSend 会话存储：按设备指纹保存聊天消息（文字 / 文件），本地 JSON 落盘。
+/// LanShare 会话存储：按设备指纹保存聊天消息（文字 / 文件），本地 JSON 落盘。
 ///
 /// 不依赖 refena，页面用 AnimatedBuilder 监听即可。
 enum ChatMessageKind { text, file }

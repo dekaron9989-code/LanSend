@@ -1,19 +1,20 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
-import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/pages/troubleshoot_page.dart';
+import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
-/// LanSend 设置页：三张卡片，把最常用的几项直接放在首屏，
-/// 其余高级选项收进「全部设置（原版）」。
+/// LanShare 设置页：常用项全部内置，不再跳「原版设置」或任何官网/仓库。
 class LsSettingsTab extends StatefulWidget {
   const LsSettingsTab({super.key});
 
@@ -39,6 +40,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
     final ls = LsColor.of(context);
     final settings = context.ref.watch(settingsProvider);
     final currentSkin = context.ref.watch(lsSkinProvider);
+    final fxMotion = context.ref.watch(lsFxProvider);
     if (!_aliasInited) {
       _alias.text = settings.alias;
       _aliasInited = true;
@@ -49,7 +51,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
     }
 
     return Container(
-      color: ls.bg,
+      color: ls.isFx ? Colors.transparent : ls.bg,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
@@ -58,7 +60,26 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('设置', style: TextStyle(color: ls.text, fontSize: 24, fontWeight: FontWeight.w700, height: 1.15)),
+                Row(
+                  children: [
+                    Text(
+                      '设置',
+                      style: TextStyle(
+                        color: ls.text,
+                        fontSize: ls.isPixel ? 22 : 24,
+                        fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
+                        height: 1.15,
+                        letterSpacing: ls.isNeon ? 2 : ls.isPixel ? 1 : 0,
+                      ),
+                    ),
+                    if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, top: 3), child: PixelCursor(height: 18)),
+                    if (ls.isNeon) Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text('// CFG', style: TextStyle(color: LsColor.neonCyan.withValues(alpha: 0.85), fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+                    ),
+                    if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 16, color: Color(0xFFFFB3E6))),
+                  ],
+                ),
                 const SizedBox(height: 4),
                 Text('本机名称、端口与高级选项', style: TextStyle(color: ls.textDim, fontSize: 12, height: 1.3)),
               ],
@@ -164,7 +185,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       Text('主题', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
                       const Spacer(),
                       Text(
-                        settings.theme == ThemeMode.system ? '跟随系统' : (settings.theme == ThemeMode.dark ? '深色' : '浅色'),
+                        currentSkin.fixedBrightness != null
+                            ? '${currentSkin.fixedBrightness == Brightness.dark ? '深色' : '浅色'} · 主题包固定'
+                            : settings.theme == ThemeMode.system
+                                ? '跟随系统'
+                                : (settings.theme == ThemeMode.dark ? '深色' : '浅色'),
                         style: TextStyle(color: ls.textDim, fontSize: 11.5),
                       ),
                     ],
@@ -184,26 +209,52 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Text('配色', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      Text('主题包', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
                       const SizedBox(width: 8),
-                      Text('切换后立即生效', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                      Expanded(
+                        child: Text(
+                          currentSkin == LsSkin.violet ? '切换后立即生效' : '当前：${currentSkin.label} · ${currentSkin.desc}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 0.86,
                     children: [
-                      for (final skin in LsSkin.values) ...[
-                        Expanded(
-                          child: _SkinSwatch(
-                            skin: skin,
-                            selected: currentSkin == skin,
-                            ls: ls,
-                            onTap: () => context.ref.notifier(lsSkinProvider).set(skin),
-                          ),
+                      for (final skin in LsSkin.values)
+                        _SkinSwatch(
+                          skin: skin,
+                          selected: currentSkin == skin,
+                          ls: ls,
+                          onTap: () {
+                            context.ref.notifier(lsSkinProvider).set(skin);
+                            showLsToast(context, '已切换主题：${skin.label}');
+                          },
                         ),
-                        if (skin != LsSkin.values.last) const SizedBox(width: 8),
-                      ],
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  Divider(height: 1, color: ls.line),
+                  const SizedBox(height: 4),
+                  LsSwitchRow(
+                    title: '主题动效',
+                    subtitle: '极光流体 · 雷达扫描 · 像素纸屑 · 全息流光 · 呼吸光晕；关掉后全部静态化，更省电',
+                    icon: Icons.auto_awesome_rounded,
+                    value: fxMotion,
+                    onChanged: (v) {
+                      context.ref.notifier(lsFxProvider).set(v);
+                      showLsToast(context, v ? '主题动效已开启' : '主题动效已关闭（静态模式）');
+                    },
                   ),
                 ],
               ),
@@ -281,7 +332,68 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片四：入口
+          // 卡片四：存储位置（自定义保存目录）
+          LsSectionHeader(title: '存储位置'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.folder_outlined, size: 15, color: ls.textDim),
+                      const SizedBox(width: 6),
+                      Text('收到的文件存到', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      Text(
+                        settings.destination == null ? '默认' : '自定义',
+                        style: TextStyle(color: settings.destination == null ? ls.textDim : ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    settings.destination ?? '系统「下载」目录（默认）',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ls.textDim, fontSize: 12, height: 1.4),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: LsButton(
+                          label: '选择文件夹',
+                          icon: Icons.drive_file_move_outline,
+                          variant: LsButtonVariant.soft,
+                          height: 42,
+                          onPressed: _pickDirectory,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: LsButton(
+                          label: '恢复默认',
+                          variant: LsButtonVariant.ghost,
+                          height: 42,
+                          onPressed: settings.destination == null ? null : _resetDirectory,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '可指定任意目录（含 SD 卡）；换目录后已收到的文件不会自动搬家。',
+                    style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 卡片五：入口
           LsSectionHeader(title: '更多'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -290,10 +402,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               child: Column(
                 children: [
                   LsListTile(
-                    icon: Icons.tune_rounded,
-                    title: '全部设置（原版）',
-                    subtitle: '存储目录、语言、发送模式、校验等全部选项',
-                    onTap: () => context.push(() => const _SettingsHostPage()),
+                    icon: Icons.menu_book_rounded,
+                    title: '帮助与关于',
+                    subtitle: '使用说明、保存位置、协议与隐私都写在 App 内',
+                    onTap: () => context.push(() => const LsHelpPage()),
                   ),
                   LsListTile(
                     icon: Icons.translate_rounded,
@@ -314,7 +426,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              'LanSend 1.4.1 · 与 LocalSend 协议互通',
+              'LanShare ${LsHelpPage.appVersion} · 兼容 LocalSend 协议',
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
@@ -322,6 +434,23 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickDirectory() async {
+    final path = await pickDirectoryPath();
+    if (path == null || path.trim().isEmpty) {
+      showLsToast(context, '没有选择文件夹', error: true);
+      return;
+    }
+    await context.ref.notifier(settingsProvider).setDestination(path.trim());
+    if (!mounted) return;
+    showLsToast(context, '已改为保存到该目录');
+  }
+
+  Future<void> _resetDirectory() async {
+    await context.ref.notifier(settingsProvider).setDestination(null);
+    if (!mounted) return;
+    showLsToast(context, '已恢复默认下载目录');
   }
 
   void _saveAlias(String value) {
@@ -345,27 +474,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
   }
 }
 
-class _SettingsHostPage extends StatelessWidget {
-  const _SettingsHostPage();
-
-  @override
-  Widget build(BuildContext context) {
-    final ls = LsColor.of(context);
-    return Scaffold(
-      backgroundColor: ls.bg,
-      appBar: AppBar(
-        backgroundColor: ls.bg,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: ls.text,
-        title: Text('全部设置', style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w600)),
-      ),
-      body: const SettingsTab(),
-    );
-  }
-}
-
-/// 主题包色卡：一个渐变圆点 + 名称，选中的加一圈强调色描边
+/// 主题包色卡：每种主题一个带自己材质的小预览 + 名称，选中的高亮描边
 class _SkinSwatch extends StatelessWidget {
   final LsSkin skin;
   final bool selected;
@@ -376,41 +485,256 @@ class _SkinSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = LsColor.paletteOf(skin, ls.brightness);
+    final palette = LsColor.paletteOf(skin, Brightness.light);
+    Color bg;
+    Gradient? gradient;
+    if (selected) {
+      if (ls.isPixel) {
+        bg = LsColor.pixelYellow;
+      } else if (ls.isAurora) {
+        bg = const Color(0xFFEDE9FF);
+      } else if (ls.isNeon) {
+        bg = const Color(0xFF10263A);
+      } else if (ls.isHolo) {
+        bg = Colors.white;
+        gradient = LsColor.holoGrad;
+      } else {
+        bg = ls.accentSoft;
+      }
+    } else {
+      bg = ls.isNeon
+          ? const Color(0xFF0A1322)
+          : ls.isPixel
+              ? ls.surface
+              : ls.isHolo
+                  ? const Color(0xCCFFFFFF)
+                  : ls.surfaceAlt;
+    }
+    final borderColor = selected
+        ? (ls.isPixel || ls.isHolo ? ls.line : ls.accent)
+        : (ls.isNeon ? ls.line.withValues(alpha: 0.75) : ls.line);
+    final borderWidth = selected ? (ls.isPixel || ls.isHolo ? 2.0 : 1.6) : 1.0;
+    final labelColor = selected
+        ? (ls.isNeon ? ls.accent : (ls.isPixel || ls.isHolo) ? ls.text : ls.accent)
+        : ls.textDim;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
         decoration: BoxDecoration(
-          color: selected ? ls.accentSoft : ls.surfaceAlt,
-          borderRadius: BorderRadius.circular(Ls.rMd),
-          border: Border.all(color: selected ? ls.accent : ls.line, width: selected ? 1.4 : 1),
+          color: bg,
+          gradient: gradient,
+          borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : ls.isHolo ? 14 : 14),
+          border: Border.all(color: borderColor, width: borderWidth),
+          boxShadow: (ls.isPixel || ls.isHolo) && selected
+              ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))]
+              : null,
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(height: 6),
+            SizedBox(height: 34, child: Center(child: _preview(palette))),
+            const SizedBox(height: 5),
             Text(
               skin.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: selected ? ls.accent : ls.textDim,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: labelColor,
+                fontSize: 10.5,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                fontFamily: ls.isPixel ? kLsPixelFont : null,
+                height: 1.2,
               ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _preview(LsColor palette) {
+    switch (skin) {
+      case LsSkin.aurora:
+        return Container(
+          width: 30,
+          height: 30,
+          padding: const EdgeInsets.all(3.5),
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(colors: [Color(0xFF7C6CFF), Color(0xFF4ADEDE), Color(0xFFFFE08A), Color(0xFFFF8FD0), Color(0xFF7C6CFF)]),
+          ),
+          child: Container(
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(colors: [Color(0xFF7C6CFF), Color(0xFFFF6FB5)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            ),
+          ),
+        );
+      case LsSkin.neon:
+        return Container(
+          width: 32,
+          height: 24,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF06070F),
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.8), width: 1.2),
+            boxShadow: [BoxShadow(color: LsColor.neonCyan.withValues(alpha: 0.35), blurRadius: 6)],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(width: 15, height: 3, color: LsColor.neonCyan),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Container(width: 8, height: 3, color: LsColor.neonMagenta),
+                  const SizedBox(width: 3),
+                  Container(width: 3, height: 3, color: LsColor.neonLime),
+                ],
+              ),
+            ],
+          ),
+        );
+      case LsSkin.pixel:
+        return Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: LsColor.pixelLight.surface,
+            borderRadius: BorderRadius.circular(2),
+            border: Border.all(color: LsColor.pixelInk, width: 2),
+            boxShadow: const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2, 2))],
+          ),
+          child: Column(
+            children: [
+              Container(height: 7, color: LsColor.pixelInk),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(width: 5, height: 5, color: LsColor.pixelRed),
+                  const SizedBox(width: 2),
+                  Container(width: 5, height: 5, color: LsColor.pixelBlue),
+                  const SizedBox(width: 2),
+                  Container(width: 5, height: 5, color: LsColor.pixelYellow),
+                ],
+              ),
+            ],
+          ),
+        );
+      case LsSkin.holo:
+        return Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LsColor.holoGrad2,
+                border: Border.all(color: LsColor.holoInk, width: 1.8),
+              ),
+            ),
+            const Positioned(right: -2, top: -3, child: LsSparkle(size: 12, color: Colors.white)),
+          ],
+        );
+      case LsSkin.xuan:
+        return Container(
+          width: 30,
+          height: 28,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFBF6EC),
+            borderRadius: BorderRadius.circular(2),
+            border: Border.all(color: const Color(0xFFE0D3BE), width: 1),
+          ),
+          child: Center(
+            child: Container(
+              width: 15,
+              height: 15,
+              decoration: BoxDecoration(
+                color: const Color(0xFFB4232A),
+                borderRadius: BorderRadius.circular(2),
+              ),
+              child: const Center(child: Text('L', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800, height: 1))),
+            ),
+          ),
+        );
+      case LsSkin.mist:
+        return SizedBox(
+          width: 32,
+          height: 30,
+          child: Stack(
+            children: [
+              Positioned(left: 0, top: 4, child: Container(width: 20, height: 20, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFBBD8E3)))),
+              Positioned(right: 0, top: 0, child: Container(width: 16, height: 16, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF8FB6C6)))),
+              Positioned(right: 2, bottom: 0, child: Container(width: 11, height: 11, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFDCEAEF)))),
+            ],
+          ),
+        );
+      case LsSkin.obsidian:
+        return Container(
+          width: 30,
+          height: 28,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B0B0D),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.65), width: 1.1),
+          ),
+          child: Center(
+            child: Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(colors: [Color(0xFFFFE58A), Color(0xFFB8902A)]),
+                boxShadow: [BoxShadow(color: const Color(0xFFD4AF37).withValues(alpha: 0.6), blurRadius: 6)],
+              ),
+            ),
+          ),
+        );
+      case LsSkin.abyss:
+        return Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFF04121B),
+            border: Border.all(color: const Color(0xFF35F2C8).withValues(alpha: 0.75), width: 1.4),
+            boxShadow: [BoxShadow(color: const Color(0xFF35F2C8).withValues(alpha: 0.45), blurRadius: 8)],
+          ),
+          child: Center(
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF35F2C8)),
+            ),
+          ),
+        );
+      case LsSkin.m3:
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(width: 30, height: 30, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE4EBFE))),
+            Container(width: 20, height: 20, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF9FB6F2))),
+            Container(width: 11, height: 11, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3E63DD))),
+          ],
+        );
+      default:
+        return Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 1.2),
+          ),
+        );
+    }
   }
 }

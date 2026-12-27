@@ -1,0 +1,188 @@
+import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+
+/// LanShare 内置帮助与关于：所有说明、协议、隐私都写在 App 里，
+/// 不再跳转任何官网 / 仓库 / 文档站，也不依赖外部网页。
+class LsHelpPage extends StatelessWidget {
+  const LsHelpPage({super.key});
+
+  static const appVersion = '1.6.0';
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return Scaffold(
+      backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
+      body: LsBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, 4),
+                child: Row(
+                  children: [
+                    LsIconButton(icon: Icons.arrow_back_rounded, onPressed: () => Navigator.of(context).maybePop()),
+                    const SizedBox(width: 6),
+                    Text('帮助与关于', style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 28),
+                  children: [
+                    const LsSectionHeader(title: '快速上手'),
+                    _card(
+                      ls,
+                      const [
+                        ('1 · 让对方也打开 LanShare', '两台设备连同一个 Wi-Fi / 热点，保持 App 在前台。'),
+                        ('2 · 等设备出现', '首页“附近设备”里出现对方名字后，点它就能进聊天。'),
+                        ('3 · 直接发', '输入框发文字，加号发文件/图片/文件夹；对方点接收即可。'),
+                        ('4 · 收不到就手动连', '把首页“本机地址”（IP:端口）念给对方，在“手动连接”里填进去。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '收文件存在哪里'),
+                    _card(
+                      ls,
+                      const [
+                        ('默认位置', '系统“下载”目录，完成后可在系统文件管理器里找到。'),
+                        ('自定义位置', '设置 → 存储位置 → 选择文件夹，可指定任意目录（含 SD 卡）。'),
+                        ('恢复默认', '在同一个位置点“恢复默认”，之后收到的文件回到系统下载目录。'),
+                        ('找不到文件？', '会话里点文件会直接打开；若被系统清理过，可按文件名在保存目录里重新找。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '主题与动效'),
+                    _card(
+                      ls,
+                      const [
+                        ('13 套主题包', '设置 → 主题包：4 套基础配色、4 套特效主题、5 套新风格，点一下立即生效并记住。'),
+                        ('主题动效', '可以整体关掉（流动性背景、雷达、纸屑、流光全部静态化），更省电。'),
+                        ('跟随系统减动效', '系统开启“移除动画”时，App 会自动停用动效。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '安全与隐私'),
+                    _card(
+                      ls,
+                      const [
+                        ('只在局域网走', '文件与消息在两台设备之间点对点传，不经过任何服务器。'),
+                        ('没有账号、没有遥测', '不需要登录，不上报设备信息与传输内容。'),
+                        ('HTTPS 可开', '设置里打开“加密传输”，双方互换证书并校验指纹。'),
+                        ('文件校验', '开启 SHA-256 后，坏文件不会被当成好文件收下。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '协议兼容'),
+                    _card(
+                      ls,
+                      const [
+                        ('传输协议', '兼容 LocalSend 协议 v2（HTTP/HTTPS + 组播发现），可与同协议的其它客户端互传。'),
+                        ('文字消息', '文字按 text/plain 的 txt 文件走标准协议，对方任何兼容客户端都能收到。'),
+                        ('为兼容所做的取舍', '端口默认 53317；加密开关、校验开关都按协议字段传递，不做私有扩展。'),
+                        ('开源许可', '本项目基于 Apache-2.0 许可的代码二次开发，许可全文随源码一同提供。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '常见问题'),
+                    _card(
+                      ls,
+                      const [
+                        ('对方一直搜不到', '多为路由器开了 AP 隔离 / 访客网络，或系统拦截了本地网络权限；改用手机热点最稳。'),
+                        ('发到一半失败', '锁屏后系统会挂起后台任务，保持屏幕常亮再发一次即可。'),
+                        ('提示证书不一致', '对方重装过 App，指纹变了；在连接提示里确认新指纹后继续。'),
+                        ('换手机怎么保留会话', '会话记录仅存本机，卸载会清空；重要文件请在系统相册/文件里另存。'),
+                      ],
+                    ),
+                    const LsSectionHeader(title: '关于'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+                      child: LsCard(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    gradient: ls.grad,
+                                    borderRadius: BorderRadius.circular(ls.cardRadius * 0.5),
+                                  ),
+                                  child: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
+                                ),
+                                const SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('LanShare', style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w800)),
+                                    const SizedBox(height: 2),
+                                    Text('局域网直传 · 聊天式收发', style: TextStyle(color: ls.textDim, fontSize: 12)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            Divider(height: 1, color: ls.line),
+                            const SizedBox(height: 12),
+                            _kv(ls, '版本', '$appVersion（versionCode 10）'),
+                            _kv(ls, '包名', 'com.lanshare.app'),
+                            _kv(ls, '协议', 'LocalSend v2 · 端口 53317'),
+                            _kv(ls, '签名', '自签证书 · v2/v3 校验'),
+                            const SizedBox(height: 10),
+                            Text(
+                              '本页内容全部内置在 App 内，不跳转任何外部网站。',
+                              style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.4),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(LsColor ls, List<(String, String)> rows) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+      child: LsCard(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+        child: Column(
+          children: [
+            for (final row in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(row.$1, style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 3),
+                    Text(row.$2, style: TextStyle(color: ls.textDim, fontSize: 12, height: 1.45)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kv(LsColor ls, String k, String v) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 52, child: Text(k, style: TextStyle(color: ls.textDim, fontSize: 12))),
+          Expanded(child: Text(v, style: TextStyle(color: ls.text, fontSize: 12, height: 1.35))),
+        ],
+      ),
+    );
+  }
+}

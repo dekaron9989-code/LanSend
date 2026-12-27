@@ -7,6 +7,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/linsend/chat_home.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_bottom_bar.dart';
+import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_receive_tab.dart';
 import 'package:localsend_app/linsend/ls_settings_tab.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
@@ -113,7 +114,7 @@ class _HomePageState extends State<HomePage> with Refena {
       child: ResponsiveBuilder(
         builder: (sizingInformation) {
           return Scaffold(
-            backgroundColor: ls.bg,
+            backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
             extendBody: sizingInformation.isMobile,
             body: TvSideMenuFocus(
               selectedIndex: vm.currentTab.index,
@@ -130,7 +131,7 @@ class _HomePageState extends State<HomePage> with Refena {
                               children: [
                                 const SizedBox(height: 20),
                                 Text(
-                                  'LanSend',
+                                  'LanShare',
                                   style: TextStyle(
                                     fontSize: 26,
                                     fontWeight: FontWeight.bold,
@@ -151,7 +152,8 @@ class _HomePageState extends State<HomePage> with Refena {
                         );
                       }).toList(),
                     ),
-              page: SafeArea(
+              page: LsBackdrop(
+                child: SafeArea(
                 left: sizingInformation.isMobile,
                 bottom: false,
                 child: Stack(
@@ -165,6 +167,7 @@ class _HomePageState extends State<HomePage> with Refena {
                         LsSettingsTab(),
                       ],
                     ),
+                    const Positioned.fill(child: PixelConfettiOverlay()),
                     if (_dragAndDropIndicator)
                       Container(
                         width: double.infinity,
@@ -180,6 +183,7 @@ class _HomePageState extends State<HomePage> with Refena {
                       ),
                   ],
                 ),
+              ),
               ),
             ),
             bottomNavigationBar: sizingInformation.isMobile

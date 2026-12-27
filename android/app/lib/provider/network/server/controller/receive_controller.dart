@@ -131,7 +131,7 @@ class ReceiveController {
           statuses: {for (final file in files.values) file.id: FileStatus.queue},
         );
 
-    // LanSend：文字消息直接进会话流并自动收下。
+    // LanShare：文字消息直接进会话流并自动收下。
     // 原版会弹一个「收到一条消息」的页面，收件人还得点一次接收；聊天式的产品里
     // 这一步是多余的，而且会让发送方一直卡在 waiting。
     final message = server.getState().session?.message;
@@ -419,7 +419,7 @@ class ReceiveController {
             ),
           );
 
-      // LanSend：收到的文件也进会话流，形成「谁发了什么」的完整记录
+      // LanShare：收到的文件也进会话流，形成「谁发了什么」的完整记录
       final senderFingerprint = receiveState.sender.fingerprint;
       if (senderFingerprint.isNotEmpty) {
         await ChatStore.instance.load();

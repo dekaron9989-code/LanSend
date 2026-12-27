@@ -1,4 +1,4 @@
-package org.localsend.localsend_app
+package com.lanshare.app
 
 import android.content.ContentResolver
 import android.content.Context

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/chat_page.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_connect_sheet.dart';
+import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_share_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
@@ -18,7 +19,7 @@ import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
-/// LanSend 会话首页：附近设备 + 最近会话（聊天式入口）
+/// LanShare 会话首页：附近设备 + 最近会话（聊天式入口）
 class LinsendChatHome extends StatefulWidget {
   const LinsendChatHome({super.key});
 
@@ -84,7 +85,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
       builder: (context, _) {
         final peers = ChatStore.instance.sortedPeers;
         return Container(
-          color: ls.bg,
+          color: ls.isFx ? Colors.transparent : ls.bg,
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
@@ -176,7 +177,30 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         children: [
           Row(
             children: [
-              Text('会话', style: TextStyle(color: ls.text, fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -0.3, height: 1.1)),
+              Text(
+                '会话',
+                style: TextStyle(
+                  color: ls.text,
+                  fontSize: ls.isPixel ? 24 : 27,
+                  fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
+                  letterSpacing: ls.isNeon ? 2 : ls.isPixel ? 1 : -0.3,
+                  height: 1.1,
+                ),
+              ),
+              if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, top: 3), child: PixelCursor(height: 20)),
+              if (ls.isNeon) Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: LsColor.neonCyan.withValues(alpha: 0.10),
+                    border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.45)),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Text('v1.6', style: TextStyle(color: LsColor.neonCyan, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                ),
+              ),
+              if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 17, color: Color(0xFFFFE066))),
               const Spacer(),
               LsIconButton(icon: Icons.radar_rounded, busy: _scanning, onPressed: _scan),
               const SizedBox(width: 8),
@@ -203,94 +227,30 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     );
   }
 
-  /// 渐变主卡：本机地址放大，对方照着填就能连；右侧是扫描入口
+  /// 主卡：本机地址放大，对方照着填就能连；四个特效主题各自一套外观
   Widget _heroCard(BuildContext context, LsColor ls, int onlineCount, int peerCount, int unread) {
     final settings = context.ref.watch(settingsProvider);
     final ip = context.ref.watch(localIpProvider).localIps.firstOrNull ?? '—';
+    final address = '$ip:${settings.port}';
+    final Widget card;
+    if (ls.isAurora) {
+      card = _heroAurora(ls, settings.https, address);
+    } else if (ls.isNeon) {
+      card = _heroNeon(context, ls, settings.https, address);
+    } else if (ls.isPixel) {
+      card = _heroPixel(ls, settings.https, address);
+    } else if (ls.isHolo) {
+      card = _heroHolo(ls, address);
+    } else if (ls.isXuan || ls.isMist || ls.isObsidian || ls.isAbyss || ls.isM3) {
+      card = _heroCalm(ls, settings.https, address);
+    } else {
+      card = _heroLegacy(ls, settings.https, address);
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, 0),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
-            decoration: BoxDecoration(
-              gradient: ls.grad,
-              borderRadius: BorderRadius.circular(Ls.rXl),
-              boxShadow: [
-                BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.28), blurRadius: 20, offset: const Offset(0, 8)),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lan_outlined, size: 14, color: Colors.white70),
-                    const SizedBox(width: 6),
-                    const Text('本机地址', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w500)),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        settings.https ? 'HTTPS' : 'HTTP',
-                        style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.4),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '$ip:${settings.port}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                          height: 1.15,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    GestureDetector(
-                      onTap: _scan,
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.radar_rounded, size: 15, color: ls.accent),
-                            const SizedBox(width: 6),
-                            Text('扫描', style: TextStyle(color: ls.accent, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '对方搜不到你时，让他在这里手动填这串地址',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 10.5, height: 1.3),
-                ),
-              ],
-            ),
-          ),
+          card,
           const SizedBox(height: 10),
           Row(
             children: [
@@ -306,23 +266,494 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     );
   }
 
-  Widget _statCell(LsColor ls, String value, String label, {bool highlight = false}) {
+  Widget _heroLegacy(LsColor ls, bool https, String address) {
+    return _heroPanel(
+      https: https,
+      address: address,
+      gradient: ls.grad,
+      shadow: [BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.28), blurRadius: 20, offset: const Offset(0, 8))],
+      radius: Ls.rXl,
+      btnBg: Colors.white,
+      btnFg: ls.accent,
+    );
+  }
+
+  Widget _heroAurora(LsColor ls, bool https, String address) {
+    return _heroPanel(
+      https: https,
+      address: address,
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF5B4FE0), Color(0xFF7C6CFF), Color(0xFF18BFD4), Color(0xFFFF6FB5)],
+        stops: [0.0, 0.36, 0.72, 1.0],
+      ),
+      shadow: [BoxShadow(color: const Color(0xFF6C5CE7).withValues(alpha: 0.36), blurRadius: 26, offset: const Offset(0, 12))],
+      radius: 26,
+      borderColor: Colors.white.withValues(alpha: 0.45),
+      borderWidth: 1.2,
+      btnBg: Colors.white,
+      btnFg: const Color(0xFF5B4FE0),
+      iconColor: Colors.white.withValues(alpha: 0.82),
+      hintColor: Colors.white.withValues(alpha: 0.80),
+    );
+  }
+
+  /// H-L 五套新主题的地址卡：纸面/雾面底，细边 + 一枚主题色发光点，
+  /// 地址用正文墨色而不是白字，浅色皮肤才不会发糊。
+  Widget _heroCalm(LsColor ls, bool https, String address) {
+    final accent = ls.accent;
+    final onAccent = (ls.isObsidian || ls.isAbyss) ? const Color(0xFF0B0B0D) : Colors.white;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 11),
+      padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
       decoration: BoxDecoration(
-        color: ls.surface,
-        borderRadius: BorderRadius.circular(Ls.rMd),
-        border: Border.all(color: ls.line),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: ls.isXuan
+              ? const [Color(0xFFFFFDF8), Color(0xFFF3EADC)]
+              : ls.isObsidian
+                  ? const [Color(0xFF17171B), Color(0xFF0C0C0F)]
+                  : ls.isAbyss
+                      ? const [Color(0xFF0B2A38), Color(0xFF061B26)]
+                      : ls.isMist
+                          ? const [Color(0xFFFFFFFF), Color(0xFFEAF2F6)]
+                          : const [Color(0xFFFFFFFF), Color(0xFFEDF1FA)],
+        ),
+        borderRadius: BorderRadius.circular(ls.cardRadius),
+        border: Border.all(color: ls.line, width: ls.cardBorderWidth),
+        boxShadow: ls.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent,
+                  boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.55), blurRadius: 8)],
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text('本机地址', style: TextStyle(color: ls.textDim, fontSize: 11.5, fontWeight: FontWeight.w500)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: ls.accentSoft,
+                  borderRadius: BorderRadius.circular(ls.isXuan ? 3 : 999),
+                ),
+                child: Text(
+                  https ? 'HTTPS' : 'HTTP',
+                  style: TextStyle(color: accent, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  address,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: ls.text,
+                    fontSize: 23,
+                    fontWeight: ls.isObsidian ? FontWeight.w600 : FontWeight.w700,
+                    letterSpacing: ls.isXuan ? 0.6 : 0.2,
+                    height: 1.15,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: _scan,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(ls.isXuan ? 4 : 999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.radar_rounded, size: 15, color: onAccent),
+                      const SizedBox(width: 6),
+                      Text('扫描', style: TextStyle(color: onAccent, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(height: 1, color: ls.line.withValues(alpha: 0.7)),
+          const SizedBox(height: 8),
+          Text('对方搜不到你时，让他在「手动连接」里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroPanel({
+    required bool https,
+    required String address,
+    required Gradient gradient,
+    required List<BoxShadow> shadow,
+    required double radius,
+    Color? borderColor,
+    double borderWidth = 1,
+    required Color btnBg,
+    required Color btnFg,
+    Color iconColor = Colors.white70,
+    Color hintColor = Colors.white70,
+  }) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+      decoration: BoxDecoration(
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(radius),
+        border: borderColor == null ? null : Border.all(color: borderColor, width: borderWidth),
+        boxShadow: shadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.lan_outlined, size: 14, color: iconColor),
+              const SizedBox(width: 6),
+              Text('本机地址', style: TextStyle(color: iconColor, fontSize: 11.5, fontWeight: FontWeight.w500)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  https ? 'HTTPS' : 'HTTP',
+                  style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  address,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                    height: 1.15,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: _scan,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(color: btnBg, borderRadius: BorderRadius.circular(999)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.radar_rounded, size: 15, color: btnFg),
+                      const SizedBox(width: 6),
+                      Text('扫描', style: TextStyle(color: btnFg, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: hintColor, fontSize: 10.5, height: 1.3)),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroNeon(BuildContext context, LsColor ls, bool https, String address) {
+    final motion = LsMotion.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xF20A1124),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.50), width: 1.2),
+        boxShadow: [BoxShadow(color: LsColor.neonCyan.withValues(alpha: 0.16), blurRadius: 22, offset: const Offset(0, 8))],
+      ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text('LANSEND // NODE', style: TextStyle(color: LsColor.neonCyan, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.4)),
+                    const Spacer(),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: LsColor.neonLime,
+                        borderRadius: BorderRadius.circular(1.5),
+                        boxShadow: [BoxShadow(color: LsColor.neonLime.withValues(alpha: 0.7), blurRadius: 6)],
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text('ONLINE', style: TextStyle(color: LsColor.neonLime, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.0)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('本机地址 · ${https ? 'HTTPS' : 'HTTP'}', style: TextStyle(color: ls.textDim, fontSize: 10.5, letterSpacing: 0.6)),
+                          const SizedBox(height: 5),
+                          Text(
+                            address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: LsColor.neonCyan,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              fontFamily: 'monospace',
+                              letterSpacing: -0.4,
+                              height: 1.1,
+                              shadows: [Shadow(color: LsColor.neonCyan.withValues(alpha: 0.55), blurRadius: 14)],
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    LsRadar(size: 82, motion: motion),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40)),
+                    const SizedBox(width: 8),
+                    Expanded(child: LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.ghost, onPressed: _manualConnect, height: 40)),
+                  ],
+                ),
+                const SizedBox(height: 9),
+                Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+              ],
+            ),
+          ),
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _HudCornerPainter(LsColor.neonCyan.withValues(alpha: 0.85))))),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroPixel(LsColor ls, bool https, String address) {
+    return PixelWindow(
+      title: 'ADDRESS.DAT',
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('本机地址', style: TextStyle(color: LsColor.pixelInk, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: https ? LsColor.pixelYellow : LsColor.pixelLight.surfaceAlt,
+                  border: Border.all(color: LsColor.pixelInk, width: 1.6),
+                ),
+                child: Text(
+                  https ? 'HTTPS ON' : 'HTTP ON',
+                  style: const TextStyle(color: LsColor.pixelInk, fontSize: 7.5, fontFamily: kLsPixelLatin, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              address,
+              style: const TextStyle(
+                color: LsColor.pixelBlue,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                fontFamily: kLsPixelFont,
+                letterSpacing: 1.0,
+                height: 1.2,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40)),
+              const SizedBox(width: 10),
+              LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.ghost, onPressed: _manualConnect, height: 40),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.35)),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroHolo(LsColor ls, String address) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: LsColor.holoInk, width: 2),
+        boxShadow: const [BoxShadow(color: LsColor.holoInk, offset: Offset(4, 4))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const HoloStripe(height: 13),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text('本机地址', style: TextStyle(color: Color(0xB317142B), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.7)),
+                    const Spacer(),
+                    Transform.rotate(
+                      angle: 0.06,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFE066),
+                          border: Border.all(color: LsColor.holoInk, width: 1.6),
+                          boxShadow: const [BoxShadow(color: LsColor.holoInk, offset: Offset(1.5, 1.5))],
+                        ),
+                        child: const Text(
+                          'HOLO LINK',
+                          style: TextStyle(color: LsColor.holoInk, fontSize: 7.5, fontFamily: kLsPixelLatin, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    address,
+                    style: const TextStyle(color: LsColor.holoInk, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: -0.3, height: 1.15),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 42)),
+                    const SizedBox(width: 10),
+                    LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.soft, onPressed: _manualConnect, height: 42),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCell(LsColor ls, String value, String label, {bool highlight = false}) {
+    Color bg = ls.surface;
+    Color borderColor = ls.line;
+    double borderWidth = 1;
+    double radius = Ls.rMd;
+    List<BoxShadow>? shadow;
+    if (ls.isAurora) {
+      bg = const Color(0xB8FFFFFF);
+      borderColor = const Color(0xE6FFFFFF);
+      borderWidth = 1.2;
+      radius = 18;
+      shadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.10), blurRadius: 14, offset: const Offset(0, 4))];
+    } else if (ls.isNeon) {
+      bg = const Color(0xE60A1124);
+      borderColor = ls.accent.withValues(alpha: 0.30);
+      borderWidth = 1.2;
+      radius = 8;
+      shadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 4))];
+    } else if (ls.isPixel) {
+      bg = ls.surface;
+      borderColor = LsColor.pixelInk;
+      borderWidth = 2;
+      radius = 3;
+      shadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(3, 3))];
+    } else if (ls.isHolo) {
+      bg = Colors.white;
+      borderColor = LsColor.holoInk;
+      borderWidth = 2;
+      radius = 18;
+      shadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(3, 3))];
+    }
+    final Color valueColor;
+    if (ls.isNeon) {
+      valueColor = highlight ? LsColor.neonMagenta : LsColor.neonCyan;
+    } else if (ls.isPixel) {
+      valueColor = highlight ? LsColor.pixelRed : LsColor.pixelInk;
+    } else if (ls.isHolo) {
+      valueColor = highlight ? const Color(0xFFFF2E9A) : LsColor.holoInk;
+    } else {
+      valueColor = highlight ? ls.accent : ls.text;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: borderColor, width: borderWidth),
+        boxShadow: shadow,
       ),
       child: Column(
         children: [
           Text(
             value,
             style: TextStyle(
-              color: highlight ? ls.accent : ls.text,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+              color: valueColor,
+              fontSize: ls.isPixel ? 17 : 18,
+              fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
               height: 1.15,
+              fontFamily: ls.isNeon ? 'monospace' : ls.isPixel ? kLsPixelFont : null,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -340,7 +771,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         child: LsEmpty(
           icon: Icons.wifi_find_rounded,
           title: '正在寻找同一局域网的设备…',
-          subtitle: '让对方的 LanSend / LocalSend 保持在前台，或点右上角雷达立即扫描。',
+          subtitle: '让对方的 LanShare / LocalSend 保持在前台，或点右上角雷达立即扫描。',
           actionLabel: '立即扫描',
           onAction: _scan,
         ),
@@ -423,24 +854,60 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                 _open(peer, device);
               },
               behavior: HitTestBehavior.opaque,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: ls.accentSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.chat_bubble_outline_rounded, size: 13, color: ls.accent),
-                    const SizedBox(width: 5),
-                    Text('发消息', style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
+              child: _msgButton(ls),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _msgButton(LsColor ls) {
+    Color bg = ls.accentSoft;
+    Color fg = ls.accent;
+    double radius = 999;
+    Color? borderColor;
+    double borderWidth = 1;
+    List<BoxShadow>? shadow;
+    if (ls.isAurora) {
+      bg = const Color(0xD9FFFFFF);
+      borderColor = Colors.white;
+      radius = 999;
+    } else if (ls.isNeon) {
+      bg = LsColor.neonCyan.withValues(alpha: 0.10);
+      fg = LsColor.neonCyan;
+      borderColor = LsColor.neonCyan.withValues(alpha: 0.50);
+      borderWidth = 1.2;
+      radius = 4;
+    } else if (ls.isPixel) {
+      bg = LsColor.pixelBlue;
+      fg = Colors.white;
+      borderColor = LsColor.pixelInk;
+      borderWidth = 2;
+      radius = 2;
+      shadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2, 2))];
+    } else if (ls.isHolo) {
+      bg = Colors.white;
+      fg = LsColor.holoInk;
+      borderColor = LsColor.holoInk;
+      borderWidth = 1.8;
+      shadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(1.5, 1.5))];
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(radius),
+        border: borderColor == null ? null : Border.all(color: borderColor, width: borderWidth),
+        boxShadow: shadow,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.chat_bubble_outline_rounded, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Text('发消息', style: TextStyle(color: fg, fontSize: ls.isPixel ? 11 : 11.5, fontWeight: ls.isPixel || ls.isHolo ? FontWeight.w800 : FontWeight.w600)),
+        ],
       ),
     );
   }
@@ -589,7 +1056,7 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
     // 组播 + 原生扫描先发出去，下面的 TCP 探测只负责「看得见的进度」
     final native = context.global
         .dispatchAsync(StartSmartScan())
-        .catchError((Object e) => debugPrint('LanSend scan failed: $e'));
+        .catchError((Object e) => debugPrint('LanShare scan failed: $e'));
     final prefix = _prefixOf(localIp);
     await Future.wait([
       native,
@@ -774,4 +1241,29 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
       ],
     );
   }
+}
+
+
+/// 霓虹 HUD 面板四角括号
+class _HudCornerPainter extends CustomPainter {
+  final Color color;
+
+  const _HudCornerPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.square;
+    const l = 12.0;
+    canvas.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), p);
+    canvas.drawPath(Path()..moveTo(size.width - l, 0)..lineTo(size.width, 0)..lineTo(size.width, l), p);
+    canvas.drawPath(Path()..moveTo(0, size.height - l)..lineTo(0, size.height)..lineTo(l, size.height), p);
+    canvas.drawPath(Path()..moveTo(size.width - l, size.height)..lineTo(size.width, size.height)..lineTo(size.width, size.height - l), p);
+  }
+
+  @override
+  bool shouldRepaint(covariant _HudCornerPainter oldDelegate) => oldDelegate.color != color;
 }
