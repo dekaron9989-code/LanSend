@@ -10,6 +10,7 @@ import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
@@ -22,6 +23,7 @@ import 'package:localsend_app/util/native/channel/android_channel.dart' as andro
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/open_file.dart';
+import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
@@ -46,6 +48,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
   bool _sending = false;
+  String? _activeSendSessionId;
   bool _reconnecting = false;
 
   String get _fp => widget.peer.fingerprint;
@@ -281,8 +284,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       }
       return;
     }
-    setState(() => _sending = true);
     final sessionId = 'chat-${DateTime.now().microsecondsSinceEpoch}';
+    setState(() {
+      _sending = true;
+      _activeSendSessionId = sessionId;
+    });
     var ok = true;
     try {
       await context.ref.notifier(sendProvider).startSession(target: device, files: files, background: true, requestedSessionId: sessionId);
@@ -299,6 +305,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
         ChatStore.instance.updateMessageStatus(_fp, b.id, ChatMessageStatus.failed);
       }
     }
+    _activeSendSessionId = null;
     if (!mounted) return;
     setState(() => _sending = false);
     if (!ok) showLsToast(context, '发送失败，点消息右侧红色感叹号可重发', error: true);
@@ -361,21 +368,49 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     return (true, progress.clamp(0.0, 1.0));
   }
 
+  /// Outgoing chat bubbles follow the same per-file progress as the task dock.
+  /// Bubbles stay in creation order, matching session.files insertion order.
+  (bool, double) _liveOutgoing(
+    ChatMessage m,
+    Map<String, SendSessionState> sessions,
+    FileTransferNotifier transfers,
+    List<ChatMessage> messages,
+  ) {
+    if (!m.outgoing || m.kind != ChatMessageKind.file || m.status != ChatMessageStatus.sending) {
+      return (false, 0);
+    }
+    final sessionId = _activeSendSessionId;
+    final session = sessionId == null ? null : sessions[sessionId];
+    if (session == null) return (false, 0);
+    final sendingIds = [
+      for (final item in messages)
+        if (item.outgoing && item.kind == ChatMessageKind.file && item.status == ChatMessageStatus.sending) item.id,
+    ];
+    final index = sendingIds.indexOf(m.id);
+    final files = session.files.values.toList();
+    if (index < 0 || index >= files.length) return (false, 0);
+    final progress = transfers.getProgress(sessionId: session.sessionId, fileId: files[index].file.id);
+    return (true, progress.clamp(0.0, 1.0));
+  }
+
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
     // 会话里实时显示「正在接收」进度：监听接收会话与逐文件进度
     final transfers = context.ref.watch(fileTransferProvider);
     final serverState = context.ref.watch(serverProvider);
+    final sendSessions = context.ref.watch(sendProvider);
     _live = context.ref.watch(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == _fp);
     return AnimatedBuilder(
       animation: ChatStore.instance,
       builder: (context, _) {
         final messages = ChatStore.instance.messagesOf(_fp);
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0).toDouble();
+        final headerHeight = 64.0 + (textScale - 1.0) * 24.0;
         final Widget scaffold = Scaffold(
           backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
           appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(64),
+            preferredSize: Size.fromHeight(headerHeight),
             child: _Header(
               peer: widget.peer,
               subtitle: _subtitle,
@@ -438,6 +473,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                               Builder(
                                 builder: (_) {
                                   final live = _liveIncoming(m, transfers, serverState);
+                                  final outgoing = _liveOutgoing(m, sendSessions, transfers, messages);
                                   return _Bubble(
                                     message: m,
                                     ls: ls,
@@ -446,6 +482,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                     onCopy: () => _copyText(m),
                                     incomingActive: live.$1,
                                     incomingProgress: live.$2,
+                                    outgoingActive: outgoing.$1,
+                                    outgoingProgress: outgoing.$2,
                                   );
                                 },
                               ),
@@ -708,6 +746,8 @@ class _Bubble extends StatelessWidget {
   /// 来件正在接收中，以及实时进度 0..1
   final bool incomingActive;
   final double incomingProgress;
+  final bool outgoingActive;
+  final double outgoingProgress;
 
   const _Bubble({
     required this.message,
@@ -717,6 +757,8 @@ class _Bubble extends StatelessWidget {
     required this.onCopy,
     this.incomingActive = false,
     this.incomingProgress = 0,
+    this.outgoingActive = false,
+    this.outgoingProgress = 0,
   });
 
   @override
@@ -816,7 +858,9 @@ class _Bubble extends StatelessWidget {
             ),
           )
         : GestureDetector(
-            onTap: out ? null : onOpen,
+            // Outgoing originals and completed incoming files can be opened.
+            // Never open an in-progress/failed incoming partial file.
+            onTap: message.localPath != null && (out || message.status == ChatMessageStatus.done) ? onOpen : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -824,14 +868,22 @@ class _Bubble extends StatelessWidget {
                 if (_isImage) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 3 : 12),
-                    child: Image.file(
-                      File(message.localPath!),
-                      width: 190,
-                      height: 190 * 0.72,
-                      fit: BoxFit.cover,
-                      cacheWidth: 640,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
+                    child: message.localPath!.startsWith('content://')
+                        ? Image(
+                            image: ResizeImage.resizeIfNeeded(640, null, ContentUriImage(Uri.parse(message.localPath!))),
+                            width: 190,
+                            height: 190 * 0.72,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          )
+                        : Image.file(
+                            File(message.localPath!),
+                            width: 190,
+                            height: 190 * 0.72,
+                            fit: BoxFit.cover,
+                            cacheWidth: 640,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -895,6 +947,17 @@ class _Bubble extends StatelessWidget {
                               const SizedBox(height: 3),
                               Text(
                                 incomingProgress <= 0 ? '正在接收…' : '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%',
+                                style: TextStyle(
+                                  color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
+                                  fontSize: 10.5,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ] else if (outgoingActive) ...[
+                              LsProgress(value: outgoingProgress, height: 5),
+                              const SizedBox(height: 3),
+                              Text(
+                                outgoingProgress <= 0 ? '正在发送…' : '正在发送 ${(outgoingProgress * 100).clamp(0, 100).round()}%',
                                 style: TextStyle(
                                   color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,

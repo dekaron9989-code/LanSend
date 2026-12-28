@@ -86,8 +86,13 @@ fn main() {
             app.manage(state.clone());
             // 恢复「窗口置顶」的运行态
             let always_on_top = tauri::async_runtime::block_on(state.settings_snapshot()).always_on_top;
+            let start_hidden = std::env::args().any(|arg| arg == "--hidden");
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_always_on_top(always_on_top);
+                if !start_hidden {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
             }
             tauri::async_runtime::spawn(async move {
                 debug_log("service task start");
@@ -225,7 +230,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             debug_log(&format!("tray menu: {}", event.id.as_ref()));
             match event.id.as_ref() {
                 "show" => show_main(app),
-                "quit" => app.exit(0),
+                "quit" => flush_and_exit(app),
                 _ => {}
             }
         })
@@ -245,6 +250,20 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// Flush debounced state before terminating, so the last messages/settings are
+/// not lost when the user quits from the tray.
+pub(crate) fn flush_and_exit(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Arc<AppState>>() {
+        let st = state.inner().clone();
+        tauri::async_runtime::block_on(async {
+            st.save_settings().await;
+            st.save_history_now().await;
+            st.save_devices_now().await;
+        });
+    }
+    app.exit(0);
 }
 
 fn show_main(app: &AppHandle) {
@@ -440,6 +459,25 @@ async fn get_device(state: &Arc<AppState>, id: &str) -> Result<Device, String> {
         .ok_or_else(|| "设备不存在或已下线".to_string())
 }
 
+fn pin_required(detail: &str) -> bool {
+    detail.starts_with("需要 PIN 码")
+}
+
+fn pin_marker(msg_id: &str, detail: &str) -> String {
+    format!("PIN_REQUIRED|{msg_id}|{detail}")
+}
+
+async fn existing_outgoing(st: &AppState, device_id: &str, msg_id: &str) -> Result<Option<Message>, String> {
+    let messages = st.messages.read().await;
+    let Some(list) = messages.get(device_id) else {
+        return Err("待重试的消息已不存在".into());
+    };
+    let Some(found) = list.iter().find(|m| m.id == msg_id && m.dir == "out").cloned() else {
+        return Err("待重试的消息已不存在".into());
+    };
+    Ok(Some(found))
+}
+
 // ---------------------------------------------------------------- commands
 
 #[tauri::command]
@@ -458,6 +496,7 @@ async fn cmd_send_text(
     device_id: String,
     text: String,
     pin: Option<String>,
+    existing_message_id: Option<String>,
 ) -> Result<Message, String> {
     debug_log(&format!("cmd_send_text dev={device_id} len={}", text.chars().count()));
     let st = state.inner().clone();
@@ -470,31 +509,52 @@ async fn cmd_send_text(
     // 邻传对端在 announce 里会带 lscode；没有的话再打一次扩展探针。
     // 官方 LocalSend / 闪电藤 / 虾传都只有标准 v2 接口，没有 /api/linsend/*，
     // 这时把文字打包成 txt 走 prepare-upload 发过去，至少对方能收到内容。
+    let existing = match existing_message_id.as_deref() {
+        Some(mid) => existing_outgoing(&st, &dev.id, mid).await?,
+        None => None,
+    };
     let ext = !dev.code.is_empty() || client::has_ext(&dev).await;
     if !ext {
         debug_log(&format!("cmd_send_text: {device_id} 无扩展，改按文本文件发送"));
-        return send_text_as_file(&st, &dev, &text, pin).await;
+        return send_text_as_file(&st, &dev, &text, pin, existing).await;
     }
 
-    let mut msg = Message::new_text(&dev.id, "out", "text", &text);
+    let reused = existing.is_some();
+    let mut msg = existing.unwrap_or_else(|| Message::new_text(&dev.id, "out", "text", &text));
     msg.state = "sending".into();
-    st.push_message(msg.clone()).await;
+    msg.err.clear();
+    msg.text = text.clone();
+    if reused {
+        st.update_message(&dev.id, &msg.id, |m| *m = msg.clone()).await;
+    } else {
+        st.push_message(msg.clone()).await;
+    }
 
     let me = st.info_snapshot().await;
     match client::send_text(&dev, &me, &text, pin.as_deref()).await {
         Ok(_) => {
-            st.update_message(&dev.id, &msg.id, |m| m.state = "done".into())
-                .await;
+            msg.state = "done".into();
+            st.update_message(&dev.id, &msg.id, |m| m.state = "done".into()).await;
             Ok(msg)
         }
         Err(e) => {
-            let detail = friendly_text_err(&dev, &e);
+            let raw = e.to_string();
+            let needs_pin = raw.contains("需要 PIN 码");
+            let detail = if needs_pin {
+                "需要 PIN 码：对方开启了接收保护".to_string()
+            } else {
+                friendly_text_err(&dev, &e)
+            };
             st.update_message(&dev.id, &msg.id, |m| {
                 m.state = "failed".into();
                 m.err = detail.clone();
             })
             .await;
-            Err(detail)
+            if needs_pin {
+                Err(pin_marker(&msg.id, &detail))
+            } else {
+                Err(detail)
+            }
         }
     }
 }
@@ -505,39 +565,61 @@ async fn send_text_as_file(
     dev: &Device,
     text: &str,
     pin: Option<String>,
+    existing: Option<Message>,
 ) -> Result<Message, String> {
-    let dir = std::env::temp_dir().join("linsend-text");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("临时目录不可写: {e}"))?;
-    // 每条消息一个独立临时快照，避免同一分钟内的消息互相覆盖。
-    let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let name = format!("文字-{}-{}.txt", util::clock_hhmm(), &suffix[..8]);
-    let path = dir.join(&name);
-    std::fs::write(&path, text.as_bytes()).map_err(|e| format!("临时文件写入失败: {e}"))?;
-
-    let size = text.as_bytes().len() as u64;
+    let reused = existing.is_some();
+    let mut msg = if let Some(m) = existing {
+        m
+    } else {
+        let dir = std::env::temp_dir().join("linsend-text");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("临时目录不可写: {e}"))?;
+        // 每条消息一个独立临时快照，避免同一分钟内的消息互相覆盖。
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("文字-{}-{}.txt", util::clock_hhmm(), &suffix[..8]);
+        let path = dir.join(&name);
+        std::fs::write(&path, text.as_bytes()).map_err(|e| format!("临时文件写入失败: {e}"))?;
+        let size = text.as_bytes().len() as u64;
+        let mut m = Message::new_text(&dev.id, "out", "text", text);
+        m.files.push(MsgFile {
+            id: "1".into(),
+            name,
+            size,
+            path: path.to_string_lossy().to_string(),
+            transferred: 0,
+            status: "pending".into(),
+        });
+        m
+    };
     // 界面上仍然是「一条聊天消息」的气泡，但对端若是标准 LocalSend 系，只能靠
     // 「单个文本文件 + preview」的约定把文字送过去；files 留着是为了失败能重试。
-    let mut msg = Message::new_text(&dev.id, "out", "text", text);
     msg.state = "sending".into();
-    msg.files.push(MsgFile {
-        id: "1".into(),
-        name: name.clone(),
-        size,
-        path: path.to_string_lossy().to_string(),
-        transferred: 0,
-        status: "pending".into(),
-    });
-    st.push_message(msg.clone()).await;
+    msg.err.clear();
+    msg.text = text.to_string();
+    for f in msg.files.iter_mut() {
+        f.status = "pending".into();
+        f.transferred = 0;
+    }
+    if reused {
+        st.update_message(&dev.id, &msg.id, |m| *m = msg.clone()).await;
+    } else {
+        st.push_message(msg.clone()).await;
+    }
 
+    let file = msg.files.first().ok_or_else(|| "文字临时文件记录丢失".to_string())?.clone();
     send_files_inner(
         st,
         dev,
         &msg.id,
-        vec![("1".to_string(), path, size, name)],
+        vec![(file.id, PathBuf::from(file.path), file.size, file.name)],
         Some(text.to_string()),
         pin,
     )
     .await?;
+    msg.state = "done".into();
+    if let Some(f) = msg.files.first_mut() {
+        f.status = "done".into();
+        f.transferred = f.size;
+    }
     Ok(msg)
 }
 
@@ -548,6 +630,8 @@ fn friendly_text_err(dev: &Device, e: &anyhow::Error) -> String {
         "对方已离线或没开 53317 端口，等它上线后再发".to_string()
     } else if raw.contains("404") || raw.contains("405") {
         "对方不支持文字通道（不是 LanSend 客户端），可以改用发文件".to_string()
+    } else if raw.contains("PIN 尝试次数过多") {
+        "PIN 尝试次数过多，请稍后再试".to_string()
     } else {
         format!("文字没发出去：{raw}")
     }
@@ -585,6 +669,7 @@ async fn cmd_send_files(
     device_id: String,
     paths: Vec<String>,
     pin: Option<String>,
+    existing_message_id: Option<String>,
 ) -> Result<Message, String> {
     let st = state.inner().clone();
     let dev = get_device(&st, &device_id).await?;
@@ -606,8 +691,15 @@ async fn cmd_send_files(
         return Err("没有可发送的文件".into());
     }
 
-    let mut msg = Message::new_text(&dev.id, "out", "file", "");
+    let existing = match existing_message_id.as_deref() {
+        Some(mid) => existing_outgoing(&st, &dev.id, mid).await?,
+        None => None,
+    };
+    let reused = existing.is_some();
+    let mut msg = existing.unwrap_or_else(|| Message::new_text(&dev.id, "out", "file", ""));
     msg.state = "sending".into();
+    msg.err.clear();
+    msg.files.clear();
     let mut entries: Vec<(String, PathBuf, u64, String)> = Vec::new();
     for (idx, (path, name, size)) in collected.into_iter().enumerate() {
         let fid = (idx + 1).to_string();
@@ -621,11 +713,20 @@ async fn cmd_send_files(
         });
         entries.push((fid, path, size, name));
     }
-    st.push_message(msg.clone()).await;
+    if reused {
+        st.update_message(&dev.id, &msg.id, |m| *m = msg.clone()).await;
+    } else {
+        st.push_message(msg.clone()).await;
+    }
 
     let res = send_files_inner(&st, &dev, &msg.id, entries, None, pin).await;
     if let Err(e) = res {
         return Err(e);
+    }
+    msg.state = "done".into();
+    for f in msg.files.iter_mut() {
+        f.status = "done".into();
+        f.transferred = f.size;
     }
     Ok(msg)
 }
@@ -697,6 +798,7 @@ async fn send_files_inner(
         Ok(p) => p,
         Err(e) => {
             let detail = e.to_string();
+            let needs_pin = pin_required(&detail);
             let did = dev.id.clone();
             let mid = msg_id.to_string();
             st.update_message(&did, &mid, |m| {
@@ -709,7 +811,11 @@ async fn send_files_inner(
                 }
             })
             .await;
-            return Err(detail);
+            return if needs_pin {
+                Err(pin_marker(msg_id, &detail))
+            } else {
+                Err(detail)
+            };
         }
     };
 
@@ -1574,7 +1680,7 @@ async fn cmd_set_autostart(
             "/t",
             "REG_SZ",
             "/d",
-            &format!("\"{}\"", exe.display()),
+            &format!("\"{}\" --hidden", exe.display()),
             "/f",
         ]);
     } else {
@@ -1589,6 +1695,12 @@ async fn cmd_set_autostart(
         out.status.code(),
         String::from_utf8_lossy(&out.stdout)
     ));
+    if enabled && !out.status.success() {
+        return Err(format!(
+            "写入开机自启失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
     {
         let mut s = state.settings.write().await;
         s.auto_start = enabled;

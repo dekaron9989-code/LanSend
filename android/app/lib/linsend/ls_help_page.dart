@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/app_info.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
@@ -8,8 +9,8 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 class LsHelpPage extends StatelessWidget {
   const LsHelpPage({super.key});
 
-  static const appVersion = '1.7.4';
-  static const appBuild = '15';
+  static String get appVersion => AppBuildInfo.version;
+  static String get appBuild => AppBuildInfo.buildNumber;
 
   @override
   Widget build(BuildContext context) {

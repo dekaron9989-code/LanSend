@@ -81,7 +81,7 @@ class _SegmentedBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final v = value.clamp(0.0, 1.0);
-    final lit = (v * 12).ceil();
+    final lit = (v * 12).floor();
     return SizedBox(
       height: height,
       child: Row(
@@ -353,8 +353,9 @@ class LsButton extends StatelessWidget {
     }
 
     final btn = Container(
-      height: height,
-      padding: EdgeInsets.symmetric(horizontal: ls.isPixel ? 14 : 18),
+      // Height is a minimum, not a hard cap: labels grow with system font scale.
+      constraints: BoxConstraints(minHeight: height),
+      padding: EdgeInsets.symmetric(horizontal: ls.isPixel ? 14 : 18, vertical: 8),
       decoration: BoxDecoration(
         color: bg,
         gradient: gradient,
@@ -540,7 +541,7 @@ class LsField extends StatelessWidget {
     }
 
     return Container(
-      constraints: BoxConstraints(minHeight: 46, maxHeight: multiline ? 132 : 46),
+      constraints: BoxConstraints(minHeight: 46, maxHeight: multiline ? 180 : double.infinity),
       padding: padding,
       decoration: BoxDecoration(
         color: bg,
@@ -844,7 +845,7 @@ class LsChip extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 /// 进度条：像素/霓虹是 12 格分段，全息是镀铬管，极光是发光渐变
-class LsProgress extends StatelessWidget {
+class LsProgress extends StatefulWidget {
   final double value; // 0..1
   final double height;
   final bool animated;
@@ -852,10 +853,55 @@ class LsProgress extends StatelessWidget {
   const LsProgress({required this.value, this.height = 6, this.animated = false, super.key});
 
   @override
+  State<LsProgress> createState() => _LsProgressState();
+}
+
+class _LsProgressState extends State<LsProgress> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 950),
+  );
+
+  bool get _unknown => widget.animated && widget.value <= 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant LsProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    final shouldRun = _unknown && LsMotion.of(context);
+    if (shouldRun) {
+      if (!_controller.isAnimating) _controller.repeat(reverse: true);
+    } else {
+      _controller.stop();
+      if (!_unknown) _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
-    final v = value.clamp(0.0, 1.0);
-    final effective = animated && v <= 0 ? 0.4 : v;
+    final v = widget.value.clamp(0.0, 1.0);
+    final height = widget.height;
+    // Unknown progress is a real moving bar when motion is enabled. With
+    // reduced motion it stays empty rather than pretending to be at 40%.
+    final effective = _unknown
+        ? (LsMotion.of(context) ? 0.12 + 0.72 * Curves.easeInOut.transform(_controller.value) : 0.0)
+        : v;
 
     if (ls.isPixel || ls.isNeon) {
       return _SegmentedBar(value: effective, pixel: ls.isPixel, height: (height + 4).clamp(8, 16));
@@ -1431,8 +1477,8 @@ class LsTaskDock extends StatelessWidget {
     final ringColor = ls.isPixel ? LsColor.pixelBlue : ls.isHolo ? LsColor.holoInk : ls.isNeon ? LsColor.neonCyan : ls.accent;
 
     Widget content = Container(
-      height: 70,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      constraints: const BoxConstraints(minHeight: 70),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: dockBg,
         gradient: dockGradient,

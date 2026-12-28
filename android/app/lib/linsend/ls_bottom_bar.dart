@@ -6,6 +6,7 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_isolates/model/file_status.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -88,6 +89,11 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     var done = 0;
     var total = 0;
     for (final entry in session.files.entries) {
+      // A file the receiver declined has no token and stays at 0% forever.
+      // Exclude it from both sides so a partial receive can reach 100%.
+      if (notifier.getStatus(sessionId: session.sessionId, fileId: entry.key) == FileStatus.skipped) {
+        continue;
+      }
       final size = entry.value.file.size;
       total += size;
       done += (size * notifier.getProgress(sessionId: session.sessionId, fileId: entry.key)).round();

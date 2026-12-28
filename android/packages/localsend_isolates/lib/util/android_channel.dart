@@ -25,6 +25,20 @@ Future<void> scanFileAndroid({required String path}) async {
   }
 }
 
+/// Finds the MediaStore content URI for a file just saved to the gallery.
+/// Returns null if the provider cannot be queried; callers keep a cache-path
+/// fallback in that case so the received item is still openable in chat.
+Future<String?> findGalleryUriAndroid({required String displayName}) async {
+  try {
+    return await _methodChannel.invokeMethod<String>('findGalleryUri', {
+      'displayName': displayName,
+    });
+  } catch (e, st) {
+    _logger.warning('Could not resolve gallery URI for $displayName', e, st);
+    return null;
+  }
+}
+
 /// Opens [uri] for reading and returns an owned Linux file descriptor.
 ///
 /// The descriptor stays open after this call and must be closed by the native

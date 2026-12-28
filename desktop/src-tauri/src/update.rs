@@ -331,7 +331,7 @@ pub fn cmd_install_update(app: AppHandle, path: String) -> Result<(), String> {
     }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
-        app.exit(0);
+        crate::flush_and_exit(&app);
     });
     Ok(())
 }

@@ -201,10 +201,10 @@ class _LsQrScanPageState extends State<LsQrScanPage> with WidgetsBindingObserver
         return;
       }
       await controller.setFlashMode(FlashMode.off);
-      await _startStream(controller);
+      final streamOk = await _startStream(controller);
       setState(() {
         _starting = false;
-        _error = null;
+        if (streamOk) _error = null;
       });
     } on CameraException catch (e) {
       final controller = _controller;
@@ -235,14 +235,23 @@ class _LsQrScanPageState extends State<LsQrScanPage> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _startStream(CameraController controller) async {
-    if (_streaming) return;
+  Future<bool> _startStream(CameraController controller) async {
+    if (_streaming) return true;
     try {
       await controller.startImageStream(_onFrame);
       _streaming = true;
+      if (mounted && _error != null && identical(_controller, controller)) {
+        setState(() => _error = null);
+      }
+      return true;
     } catch (_) {
-      // 少数机型 / 模拟器不给图像流，就只留取景框，用户仍可返回手动输入 IP
+      // Showing only a quiet viewfinder here made a dead scanner look healthy.
+      // Surface the failure; manual IP/QR-from-gallery alternatives still exist.
       _streaming = false;
+      if (mounted && identical(_controller, controller) && !_found) {
+        setState(() => _error = '预览流启动失败，无法识别二维码。请返回改用手动连接');
+      }
+      return false;
     }
   }
 

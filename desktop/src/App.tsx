@@ -18,6 +18,15 @@ import type { Device, IncomingRequest, Message, SelfView, Settings } from "./typ
 
 type ToastState = { id: number; text: string; type: "ok" | "err" | "info" } | null;
 
+type PinFailure = { detail: string; messageId?: string };
+
+function parsePinFailure(error: unknown): PinFailure | null {
+  const raw = String((error as Error)?.message ?? error);
+  const match = /^PIN_REQUIRED\|([^|]+)\|([\s\S]*)$/.exec(raw);
+  if (!match) return null;
+  return { messageId: match[1], detail: match[2] || "PIN 不正确，请重新输入" };
+}
+
 export default function App() {
   const [me, setMe] = useState<SelfView | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -36,7 +45,8 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(false);
   // PIN：本次运行内记住每台设备的 PIN；pinAsk 非空时弹输入框
   const pinsRef = useRef<Record<string, string>>({});
-  const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string } | null>(null);
+  const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string; error: string } | null>(null);
+  const [pinChecking, setPinChecking] = useState(false);
   const pinResolver = useRef<((pin: string | null) => void) | null>(null);
   const anyOverlay =
     showConnect || showQR || showSettings || showScan || showHistory || incoming.length > 0 || !!pinAsk;
@@ -59,35 +69,66 @@ export default function App() {
 
   /* 对方开了接收 PIN 时，发东西会被 401 拦下：这里弹框问一次 PIN，
      记住后自动带 pin 重试，同一台设备不用反复输。 */
-  const askPin = useCallback((deviceId: string, alias: string) => {
-    setPinAsk({ deviceId, alias });
+  const askPin = useCallback((deviceId: string, alias: string, error: string) => {
+    setPinChecking(false);
+    setPinAsk({ deviceId, alias, error });
     return new Promise<string | null>((resolve) => {
       pinResolver.current = resolve;
     });
   }, []);
 
-  const answerPin = useCallback((pin: string | null) => {
-    setPinAsk(null);
+  const submitPin = useCallback((pin: string) => {
+    setPinChecking(true);
     pinResolver.current?.(pin);
     pinResolver.current = null;
   }, []);
 
+  const cancelPin = useCallback(() => {
+    setPinAsk(null);
+    setPinChecking(false);
+    pinResolver.current?.(null);
+    pinResolver.current = null;
+  }, []);
+
   const withPin = useCallback(
-    async <T,>(deviceId: string, alias: string, fn: (pin?: string) => Promise<T>): Promise<T> => {
-      try {
-        return await fn(pinsRef.current[deviceId]);
-      } catch (e) {
-        const msg = String((e as Error)?.message ?? e);
-        if (!msg.includes("PIN")) throw e;
-        const pin = await askPin(deviceId, alias);
-        if (!pin) throw e;
+    async <T,>(
+      deviceId: string,
+      alias: string,
+      fn: (pin?: string, existingMessageId?: string) => Promise<T>
+    ): Promise<T> => {
+      let existingMessageId: string | undefined;
+      let pin: string | undefined = pinsRef.current[deviceId];
+      let prompted = !!pin;
+      let detail = "需要 PIN 码：对方开启了接收保护";
+      let serverDetail = detail;
+      for (;;) {
         try {
-          const result = await fn(pin);
-          pinsRef.current[deviceId] = pin;
+          const result = await fn(pin, existingMessageId);
+          setPinAsk(null);
+          setPinChecking(false);
+          if (pin) pinsRef.current[deviceId] = pin;
           return result;
-        } catch (retryError) {
+        } catch (error) {
+          const failure = parsePinFailure(error);
+          if (!failure) {
+            setPinAsk(null);
+            setPinChecking(false);
+            if (pin) delete pinsRef.current[deviceId];
+            throw error;
+          }
+          existingMessageId = failure.messageId ?? existingMessageId;
+          serverDetail = failure.detail;
+          detail = prompted ? "PIN 不正确，请重新输入" : "";
+          prompted = true;
+          pin = undefined;
           delete pinsRef.current[deviceId];
-          throw retryError;
+          const next = await askPin(deviceId, alias, detail);
+          if (!next) {
+            setPinAsk(null);
+            setPinChecking(false);
+            throw new Error(detail || serverDetail);
+          }
+          pin = next;
         }
       }
     },
@@ -236,9 +277,11 @@ export default function App() {
       if (!dev) return;
       const target = devicesRef.current.find((d) => d.id === dev);
       try {
-        const m = await withPin(dev, target?.alias ?? dev, (pin) => api.sendText(dev, text, pin));
+        const m = await withPin(dev, target?.alias ?? dev, (pin, existingId) =>
+          api.sendText(dev, text, pin, existingId)
+        );
         // 对方是标准 LocalSend / 闪电藤这类客户端时，后端会把文字打包成 txt 走标准上传
-        if (m && m.kind === "file") {
+        if (m && m.kind === "text" && m.files.length > 0) {
           notify("对方不是 LanSend 客户端，文字已按 txt 文件发送", "info");
         }
       } catch (e) {
@@ -257,7 +300,9 @@ export default function App() {
       }
       const target = devicesRef.current.find((d) => d.id === dev);
       try {
-        await withPin(dev, target?.alias ?? dev, (pin) => api.sendFiles(dev, paths, pin));
+        await withPin(dev, target?.alias ?? dev, (pin, existingId) =>
+          api.sendFiles(dev, paths, pin, existingId)
+        );
       } catch (e) {
         notify(String(e), "err");
       }
@@ -590,8 +635,10 @@ export default function App() {
       <PinModal
         isOpen={!!pinAsk}
         alias={pinAsk?.alias ?? ""}
-        onCancel={() => answerPin(null)}
-        onSubmit={(pin) => answerPin(pin)}
+        error={pinAsk?.error ?? ""}
+        loading={pinChecking}
+        onCancel={cancelPin}
+        onSubmit={submitPin}
       />
 
       {toast && <Toast text={toast.text} type={toast.type} />}

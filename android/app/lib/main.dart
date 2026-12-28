@@ -4,6 +4,7 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/init_error.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/linsend/app_info.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
@@ -39,6 +40,7 @@ Future<void> main(List<String> args) async {
     return;
   }
 
+  await AppBuildInfo.load();
   runApp(
     RefenaScope.withContainer(
       container: container,

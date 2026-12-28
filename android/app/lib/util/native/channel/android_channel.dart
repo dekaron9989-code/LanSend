@@ -25,6 +25,17 @@ Future<PickDirectoryResult?> pickDirectoryAndroid() async {
   });
 }
 
+/// Checks that a content:// URI can still be opened by the current process.
+/// Used before deciding whether to fall back to searching the saved SAF tree.
+Future<bool> contentUriExistsAndroid({required String uri}) async {
+  try {
+    return await _methodChannel.invokeMethod<bool>('uriExists', {'uri': uri}) ?? false;
+  } catch (e) {
+    _logger.warning('Could not validate content URI $uri', e);
+    return false;
+  }
+}
+
 Future<String?> pickDirectoryPathAndroid() async {
   final result = await _methodChannel.invokeMethod<String>('pickDirectoryPath');
   return result;

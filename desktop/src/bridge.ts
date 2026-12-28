@@ -26,10 +26,20 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 
 export const api = {
   snapshot: () => call<Snapshot>("cmd_snapshot"),
-  sendText: (deviceId: string, text: string, pin?: string) =>
-    call<Message>("cmd_send_text", { deviceId, text, pin: pin ?? null }),
-  sendFiles: (deviceId: string, paths: string[], pin?: string) =>
-    call<Message>("cmd_send_files", { deviceId, paths, pin: pin ?? null }),
+  sendText: (deviceId: string, text: string, pin?: string, existingMessageId?: string) =>
+    call<Message>("cmd_send_text", {
+      deviceId,
+      text,
+      pin: pin ?? null,
+      existingMessageId: existingMessageId ?? null,
+    }),
+  sendFiles: (deviceId: string, paths: string[], pin?: string, existingMessageId?: string) =>
+    call<Message>("cmd_send_files", {
+      deviceId,
+      paths,
+      pin: pin ?? null,
+      existingMessageId: existingMessageId ?? null,
+    }),
   answer: (requestId: string, accept: boolean) => call<void>("cmd_answer_request", { requestId, accept }),
   connect: (input: string) => call<Device>("cmd_connect", { input }),
   setAlias: (alias: string) => call<SelfView>("cmd_set_alias", { alias }),

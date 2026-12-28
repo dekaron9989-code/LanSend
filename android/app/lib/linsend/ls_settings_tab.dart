@@ -256,26 +256,36 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    padding: EdgeInsets.zero,
-                    crossAxisCount: 4,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 0.86,
-                    children: [
-                      for (final skin in LsSkin.values)
-                        _SkinSwatch(
-                          skin: skin,
-                          selected: currentSkin == skin,
-                          ls: ls,
-                          onTap: () {
-                            context.ref.notifier(lsSkinProvider).set(skin);
-                            showLsToast(context, '已切换主题：${skin.label}');
-                          },
-                        ),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final scale = MediaQuery.textScalerOf(context).scale(1.0);
+                      final columns = scale >= 1.8
+                          ? 2
+                          : scale >= 1.3 || constraints.maxWidth < 360
+                              ? 3
+                              : 4;
+                      return GridView.count(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: EdgeInsets.zero,
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 0.86,
+                        children: [
+                          for (final skin in LsSkin.values)
+                            _SkinSwatch(
+                              skin: skin,
+                              selected: currentSkin == skin,
+                              ls: ls,
+                              onTap: () {
+                                context.ref.notifier(lsSkinProvider).set(skin);
+                                showLsToast(context, '已切换主题：${skin.label}');
+                              },
+                            ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   Divider(height: 1, color: ls.line),

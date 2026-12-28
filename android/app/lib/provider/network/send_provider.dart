@@ -668,6 +668,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       _logger.info('Retrying ${file.file.fileName}');
 
       ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: file.file.id, status: FileStatus.queue);
+      // A retried file starts from byte zero again; keeping the old 100%/failure
+      // progress made the task dock jump straight to the end or show stale ETA.
+      ref.notifier(fileTransferProvider).setProgress(sessionId: sessionId, fileId: file.file.id, progress: 0.0);
       state = state.updateSession(
         sessionId: sessionId,
         state: (s) => s?.copyWith(

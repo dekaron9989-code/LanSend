@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
@@ -13,6 +15,22 @@ const _stateKey = 'lanshare.skinState.v2';
 const _legacySkinKey = 'lansend.themeSkin';
 const _legacyFxKey = 'lansend.fxMotion';
 
+/// Theme and motion share one JSON blob. Serialising every read-modify-write
+/// prevents one service from persisting a stale copy of the other's value.
+Future<void> _ioQueue = Future<void>.value();
+
+Future<T> _serialized<T>(Future<T> Function() action) {
+  final completer = Completer<T>();
+  _ioQueue = _ioQueue.then((_) async {
+    try {
+      completer.complete(await action());
+    } catch (e, st) {
+      completer.completeError(e, st);
+    }
+  });
+  return completer.future;
+}
+
 final lsSkinProvider = NotifierProvider<LsSkinService, LsSkin>((ref) => LsSkinService());
 
 class LsSkinService extends PureNotifier<LsSkin> {
@@ -23,7 +41,9 @@ class LsSkinService extends PureNotifier<LsSkin> {
     return LsSkin.violet;
   }
 
-  Future<void> _restore() async {
+  Future<void> _restore() => _serialized(_restoreLocked);
+
+  Future<void> _restoreLocked() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_stateKey);
@@ -56,12 +76,14 @@ class LsSkinService extends PureNotifier<LsSkin> {
   Future<void> set(LsSkin skin) async {
     if (skin == state) return;
     state = skin;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await _write(prefs);
-    } catch (e) {
-      debugPrint('[skin:${skin.name}][save][E02] $e');
-    }
+    await _serialized(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await _write(prefs);
+      } catch (e) {
+        debugPrint('[skin:${skin.name}][save][E02] $e');
+      }
+    });
   }
 
   Future<void> _write(SharedPreferences prefs) async {
@@ -83,7 +105,9 @@ class LsFxService extends PureNotifier<bool> {
     return true;
   }
 
-  Future<void> _restore() async {
+  Future<void> _restore() => _serialized(_restoreLocked);
+
+  Future<void> _restoreLocked() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_stateKey);
@@ -98,15 +122,17 @@ class LsFxService extends PureNotifier<bool> {
   Future<void> set(bool value) async {
     if (value == state) return;
     state = value;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_stateKey);
-      final skin = raw != null ? _field(raw, 'skin') : (prefs.getString(_legacySkinKey) ?? 'violet');
-      await prefs.setString(_stateKey, '{"skin":"$skin","fx":$value}');
-      await prefs.setBool('lanshare.fxMotion', value);
-    } catch (e) {
-      debugPrint('[fx:$value][save][E04] $e');
-    }
+    await _serialized(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(_stateKey);
+        final skin = raw != null ? _field(raw, 'skin') : (prefs.getString(_legacySkinKey) ?? 'violet');
+        await prefs.setString(_stateKey, '{"skin":"$skin","fx":$value}');
+        await prefs.setBool('lanshare.fxMotion', value);
+      } catch (e) {
+        debugPrint('[fx:$value][save][E04] $e');
+      }
+    });
   }
 }
 

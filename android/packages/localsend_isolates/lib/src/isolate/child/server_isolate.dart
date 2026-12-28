@@ -375,6 +375,11 @@ class _ReceiveSession {
   /// of being saved next to it under a numbered name.
   final Map<String, FileSaveTarget> targets = {};
 
+  /// Filesystem paths already claimed by any fileId in this session. Two
+  /// different files arriving concurrently with the same name must get
+  /// distinct destinations instead of both choosing the unnumbered path.
+  final Set<String> reservedPaths = {};
+
   _ReceiveSession(this.config);
 }
 
@@ -665,6 +670,7 @@ Future<void> _handleFileUpload({
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
             createdDirectories: session.createdDirectories,
+            reservedPaths: session.reservedPaths,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -721,7 +727,21 @@ Future<void> _handleFileUpload({
         fileName: desiredName,
         isImage: isImage,
         createdDirectories: session.createdDirectories,
+        reservedPaths: session.reservedPaths,
       );
+      if (savedToGallery && Platform.isAndroid) {
+        final galleryUri = await findGalleryUriAndroid(displayName: desiredName);
+        if (galleryUri != null && galleryUri.isNotEmpty) {
+          filePath = galleryUri;
+          try {
+            await File(target.displayPath).delete();
+          } catch (e) {
+            _logger.fine('Could not delete gallery cache file', e);
+          }
+        }
+        // If MediaStore did not return a URI, keep the cached filePath so the
+        // chat bubble can still open and preview the received media.
+      }
     } else {
       filePath = target.displayPath;
       final path = target.path;

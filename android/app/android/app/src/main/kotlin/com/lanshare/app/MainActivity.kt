@@ -3,6 +3,7 @@ package com.lanshare.app
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
@@ -105,6 +107,24 @@ class MainActivity : FlutterActivity() {
                 "openFileForWriting" -> handleOpenFileForWriting(call, result)
 
                 "scanFile" -> handleScanFile(call, result)
+
+                "uriExists" -> {
+                    val uri = call.argument<String>("uri")
+                    val exists = if (uri.isNullOrBlank() || !uri.startsWith("content://")) {
+                        false
+                    } else {
+                        try {
+                            contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                    result.success(exists)
+                }
+
+                "findGalleryUri" -> {
+                    result.success(findLatestGalleryUri(call.argument<String>("displayName")))
+                }
 
                 "openContentUri" -> {
                     openUri(context, call.argument<String>("uri")!!)
@@ -234,6 +254,43 @@ class MainActivity : FlutterActivity() {
             }
         } catch (e: Exception) {
             result.error("SCAN_FAILED", e.message ?: "Failed to scan file", null)
+        }
+    }
+
+    /// Returns the newest MediaStore item with this display name. Used after
+    /// Gal saves a file so the chat bubble receives a stable content:// URI
+    /// instead of a null path.
+    private fun findLatestGalleryUri(displayName: String?): String? {
+        val name = displayName?.trim()?.substringAfterLast('/')?.substringAfterLast('\\')
+        if (name.isNullOrEmpty()) return null
+        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        // MediaStore/Gal renames collisions to "name (1).ext". Match that form
+        // too and pick the newest row so an older same-named photo is never used.
+        val collisionPattern = "$stem (%)$extension"
+        return try {
+            contentResolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)",
+                arrayOf(name, collisionPattern),
+                "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC",
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    ContentUris.withAppendedId(collection, id).toString()
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

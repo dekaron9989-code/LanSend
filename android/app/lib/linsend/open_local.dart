@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:localsend_app/util/native/channel/android_channel.dart';
+
 /// 把一条消息 / 一条接收记录里保存的路径解析成「真正能打开」的位置；解析不出来时返回 null。
 ///
 /// 为什么要这一层兜底（而不是直接 `File(path).existsSync()`）：
@@ -17,7 +19,11 @@ Future<String?> resolveOpenablePath(
   if (trimmed != null && trimmed.isNotEmpty) {
     // content:// / file:// 都直接放行（file:// 先转成普通路径再校验）
     if (trimmed.startsWith('content://')) {
-      return trimmed;
+      if (Platform.isAndroid) {
+        if (await contentUriExistsAndroid(uri: trimmed)) return trimmed;
+      } else {
+        return trimmed;
+      }
     }
     var candidate = trimmed;
     if (trimmed.startsWith('file://')) {

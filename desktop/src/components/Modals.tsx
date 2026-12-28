@@ -119,7 +119,23 @@ export function ConnectModal({
     if (!ip || !portOk || diagLoading) return;
     setDiagLoading(true);
     try {
-      const d = await api.diagnose(ip.replace(/^https?:\/\//, "").split(/[/:?]/)[0], Number(port));
+      let diagIp = ip.replace(/^https?:\/\//, "").split(/[/:?]/)[0];
+      let diagPort = Number(port);
+      const hostPort = /^([^:\s]+):(\d+)$/.exec(ip);
+      if (ip.includes("://") || ip.includes("?")) {
+        try {
+          const url = new URL(ip);
+          diagIp = url.searchParams.get("ip") || url.hostname;
+          const parsedPort = Number(url.searchParams.get("port") || url.port);
+          if (parsedPort > 0 && parsedPort < 65536) diagPort = parsedPort;
+        } catch {
+          // Keep the plain fallback above for malformed URLs.
+        }
+      } else if (hostPort) {
+        diagIp = hostPort[1];
+        diagPort = Number(hostPort[2]);
+      }
+      const d = await api.diagnose(diagIp, diagPort);
       setDiag(d);
     } catch (e) {
       setDiag({
@@ -371,25 +387,55 @@ export function ScanModal({
   useEffect(() => {
     if (!isOpen) return;
     let un: (() => void) | undefined;
+    let cancelled = false;
     events
       .onScan((p) => {
         setProgress(p);
         if (p.done) setScanning(false);
       })
       .then((fn) => {
-        un = fn;
+        if (cancelled) fn();
+        else un = fn;
       })
       .catch(() => {});
-    return () => un?.();
+    return () => {
+      cancelled = true;
+      un?.();
+    };
+  }, [isOpen]);
+
+  // Closing the panel must stop an in-flight subnet scan; otherwise it keeps
+  // probing behind the modal and a reopened panel can run two scans at once.
+  useEffect(() => {
+    if (!isOpen) return;
+    return () => {
+      void api.scanStop().catch(() => {});
+    };
   }, [isOpen]);
 
   const start = async () => {
     if (scanning) return;
     setErr("");
+    const portNum = Number(port);
+    if (!/^\d+$/.test(port.trim()) || portNum < 1 || portNum > 65535) {
+      setErr("端口必须是 1–65535 之间的数字");
+      return;
+    }
+    const prefixText = prefix.trim().replace(/\.$/, "");
+    if (prefixText) {
+      const parts = prefixText.split(".");
+      const valid =
+        (parts.length === 3 || parts.length === 4) &&
+        parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+      if (!valid) {
+        setErr("请输入合法的 /24 前缀（如 192.168.1）或单个 IPv4 地址");
+        return;
+      }
+    }
     setScanning(true);
     setProgress({ prefix, scanned: 0, total: 0, found: 0, done: false, hint: "正在扫描设备…" });
     try {
-      const res = await api.scan(prefix.trim(), Number(port) || 53317);
+      const res = await api.scan(prefixText, portNum);
       setProgress(res);
     } catch (e) {
       setErr(String(e));
@@ -775,25 +821,36 @@ export function IncomingModal({
 export function PinModal({
   isOpen,
   alias,
+  error = "",
+  loading = false,
   onCancel,
   onSubmit,
 }: {
   isOpen: boolean;
   alias: string;
+  error?: string;
+  loading?: boolean;
   onCancel: () => void;
   onSubmit: (pin: string) => void;
 }) {
   const [pin, setPin] = useState("");
   const [err, setErr] = useState("");
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPin("");
       setErr("");
+      setDirty(false);
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    setDirty(false);
+  }, [error]);
+
   const submit = () => {
+    if (loading) return;
     const v = pin.trim();
     if (!/^\d{4,8}$/.test(v)) {
       setErr("PIN 是 4–8 位数字");
@@ -803,8 +860,8 @@ export function PinModal({
   };
 
   return (
-    <Sheet open={isOpen} onClose={onCancel} width={380} label="输入 PIN">
-      <SheetHead icon={<IconShield size={16} />} title="需要 PIN 码" onClose={onCancel} />
+    <Sheet open={isOpen} onClose={loading ? undefined : onCancel} width={380} label="输入 PIN">
+      <SheetHead icon={<IconShield size={16} />} title="需要 PIN 码" onClose={loading ? undefined : onCancel} />
       <SheetBody>
         <p className="text-[13px] text-ink-soft leading-relaxed">
           {alias} 开启了接收保护，请输入对方设备上设置的 PIN。
@@ -812,10 +869,15 @@ export function PinModal({
         <Input
           autoFocus
           size="sm"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
           value={pin}
+          isDisabled={loading}
           onValueChange={(v) => {
             setPin(v.replace(/\D/g, "").slice(0, 8));
             setErr("");
+            setDirty(true);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit();
@@ -823,14 +885,23 @@ export function PinModal({
           placeholder="4–8 位数字"
           classNames={{ inputWrapper: `${fieldWrap} mt-3`, input: "text-[15px] num tracking-[0.3em]" }}
         />
-        {err && <div className="mt-1.5 text-[11.5px] text-danger">{err}</div>}
+        {(err || (dirty ? "" : error)) && (
+          <div className="mt-1.5 text-[11.5px] text-danger" role="alert">
+            {err || error}
+          </div>
+        )}
       </SheetBody>
       <SheetFoot>
-        <Button variant="flat" className="bg-raised text-ink-soft shadow-hair text-[13px]" onPress={onCancel}>
+        <Button
+          variant="flat"
+          className="bg-raised text-ink-soft shadow-hair text-[13px]"
+          isDisabled={loading}
+          onPress={onCancel}
+        >
           取消
         </Button>
-        <Button className="grad grad-ink shadow-glow text-[13px]" onPress={submit}>
-          发送
+        <Button className="grad grad-ink shadow-glow text-[13px]" isLoading={loading} onPress={submit}>
+          验证
         </Button>
       </SheetFoot>
     </Sheet>
@@ -1222,7 +1293,7 @@ export function SettingsModal({
             <div>
               <div className="text-[13px] text-ink">文件校验（SHA-256）</div>
               <div className="mt-0.5 text-[11.5px] text-ink-mute">
-                发送时算校验和、接收时核对，坏文件不会被当成好的收下
+                双方都提供校验和时核对 SHA-256；不一致会删除并提示
               </div>
             </div>
             <Toggle checked={!!settings?.checksums} />
@@ -1235,8 +1306,8 @@ export function SettingsModal({
             className="w-full flex items-center justify-between px-3.5 py-2.5 text-left transition-colors hover:bg-accent-soft/40"
           >
             <div>
-              <div className="text-[13px] text-ink">启动时检查更新</div>
-              <div className="mt-0.5 text-[11.5px] text-ink-mute">只看 GitHub Release，不传任何设备信息</div>
+              <div className="text-[13px] text-ink">打开设置时检查更新</div>
+              <div className="mt-0.5 text-[11.5px] text-ink-mute">只查询 GitHub 官方 Release，不传设备信息</div>
             </div>
             <Toggle checked={!!settings?.checkUpdate} />
           </button>

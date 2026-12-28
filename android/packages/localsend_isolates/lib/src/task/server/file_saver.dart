@@ -46,6 +46,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -54,6 +55,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     parentDirectory: parentDirectory,
     fileName: fileName,
     createdDirectories: createdDirectories,
+    reservedPaths: reservedPaths,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -122,13 +124,16 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
 ///
 /// Returns (savedToGallery, filePath):
 /// - savedToGallery: true if saved to gallery, false if saved to directory
-/// - filePath: absolute path to file (null when saved to gallery)
+/// - filePath: cached absolute path, or null if the caller prefers to resolve
+///   the MediaStore content URI first. Keeping the cache file until that query
+///   finishes gives chat a still-openable fallback if MediaStore returns none.
 Future<(bool, String?)> saveCachedFileToGallery({
   required String cachedPath,
   required String destinationDirectory,
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -139,6 +144,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      reservedPaths: reservedPaths,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
@@ -146,12 +152,10 @@ Future<(bool, String?)> saveCachedFileToGallery({
     return (false, fallbackPath);
   }
 
-  try {
-    await File(cachedPath).delete();
-  } catch (e) {
-    _logger.warning('Could not delete cached file after saving to gallery', e);
-  }
-  return (true, null);
+  // Do not delete the cache file here. The caller resolves the new MediaStore
+  // content URI and deletes it only after that succeeds; otherwise the cached
+  // path is returned so the received image/video remains openable in chat.
+  return (true, cachedPath);
 }
 
 /// Turns the peer-supplied [fileName] into a relative name that stays inside
@@ -198,6 +202,7 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   final components = sanitizeRelativeName(fileName);
   fileName = components.join('/');
@@ -244,7 +249,15 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   do {
     destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
     counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
+    if (reservedPaths?.contains(destinationPath) == true) continue;
+    final type = await FileSystemEntity.type(destinationPath, followLinks: false);
+    if (type != FileSystemEntityType.notFound) continue;
+    // Another concurrent fileId may have reserved this name while the async
+    // type lookup above yielded. Re-check and claim synchronously.
+    if (reservedPaths?.contains(destinationPath) == true) continue;
+    reservedPaths?.add(destinationPath);
+    break;
+  } while (true);
   return (destinationPath, null, p.basename(destinationPath));
 }
 
