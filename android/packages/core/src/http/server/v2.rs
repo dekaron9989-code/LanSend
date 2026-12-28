@@ -391,6 +391,7 @@ pub(crate) async fn prepare_upload(
         body: PrepareUploadResponseDtoV2 {
             session_id,
             files: tokens,
+            offsets: HashMap::new(),
         },
     }
     .into_response())

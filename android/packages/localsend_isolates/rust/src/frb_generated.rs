@@ -26,12 +26,12 @@
 
 // Section: imports
 
-use crate::api::http::*;
 use crate::api::server::*;
-use crate::api::stream::*;
 use crate::api::cancel::*;
+use crate::api::stream::*;
 use crate::api::discovery::*;
-use crate::api::webrtc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::webrtc::*;
+use crate::api::http::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -506,6 +506,7 @@ let api_binary = <Option< Dart2RustStreamReceiver>>::sse_decode(&mut deserialize
 let api_path = <Option<String>>::sse_decode(&mut deserializer);
 let api_file_descriptor = <Option<i32>>::sse_decode(&mut deserializer);
 let api_content_length = <u64>::sse_decode(&mut deserializer);
+let api_start_offset = <u64>::sse_decode(&mut deserializer);
 let api_cancel_token = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RsCancellationToken>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, ()>((move || async move {
                         let mut api_that_guard = None;
@@ -520,7 +521,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
         }
         let api_that_guard = api_that_guard.unwrap();
 let api_cancel_token_guard = api_cancel_token_guard.unwrap();
- let output_ok = Result::<_,()>::Ok({ crate::api::http::RsHttpClient::upload(&*api_that_guard, api_sink, api_protocol, &api_ip, api_port, api_public_key, &api_session_id, &api_file_id, &api_token, api_binary, api_path, api_file_descriptor, api_content_length, &*api_cancel_token_guard).await; })?;   Ok(output_ok)
+ let output_ok = Result::<_,()>::Ok({ crate::api::http::RsHttpClient::upload(&*api_that_guard, api_sink, api_protocol, &api_ip, api_port, api_public_key, &api_session_id, &api_file_id, &api_token, api_binary, api_path, api_file_descriptor, api_content_length, api_start_offset, &*api_cancel_token_guard).await; })?;   Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__server__RsHttpServer_cancel_session_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -1209,6 +1210,7 @@ let _: std::collections::HashMap<String, crate::api::model::FileDto> = PrepareUp
  } 
 { let PrepareUploadResponseDto = None::<crate::api::model::PrepareUploadResponseDto>.unwrap(); let _: String = PrepareUploadResponseDto.session_id;
 let _: std::collections::HashMap<String, String> = PrepareUploadResponseDto.files;
+let _: std::collections::HashMap<String, u64> = PrepareUploadResponseDto.offsets;
  } 
 { let PrepareUploadResult = None::<crate::api::http::PrepareUploadResult>.unwrap(); let _: u16 = PrepareUploadResult.status_code;
 let _: Option<crate::api::model::PrepareUploadResponseDto> = PrepareUploadResult.response;
@@ -1411,6 +1413,12 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(flutter_rust_bridge::for_
                 impl SseDecode for std::collections::HashMap<String, crate::api::model::FileDto> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut inner = <Vec<(String,crate::api::model::FileDto,)>>::sse_decode(deserializer);
+        return inner.into_iter().collect();}
+                }
+                
+                impl SseDecode for std::collections::HashMap<String, u64> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut inner = <Vec<(String,u64,)>>::sse_decode(deserializer);
         return inner.into_iter().collect();}
                 }
                 
@@ -1693,6 +1701,14 @@ return crate::api::crypto::KeyPair{private_key: var_privateKey, public_key: var_
         return ans_;}
                 }
                 
+                impl SseDecode for Vec<(String,u64,)> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<(String,u64,)>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
                 impl SseDecode for Vec<crate::api::discovery::RsDeviceChannel> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
@@ -1862,7 +1878,8 @@ return crate::api::model::PrepareUploadRequestDto{info: var_info, files: var_fil
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_sessionId = <String>::sse_decode(deserializer);
 let mut var_files = <std::collections::HashMap<String, String>>::sse_decode(deserializer);
-return crate::api::model::PrepareUploadResponseDto{session_id: var_sessionId, files: var_files};}
+let mut var_offsets = <std::collections::HashMap<String, u64>>::sse_decode(deserializer);
+return crate::api::model::PrepareUploadResponseDto{session_id: var_sessionId, files: var_files, offsets: var_offsets};}
                 }
                 
                 impl SseDecode for crate::api::http::PrepareUploadResult {
@@ -1909,6 +1926,13 @@ return (var_field0, var_field1);}
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_field0 = <String>::sse_decode(deserializer);
 let mut var_field1 = <String>::sse_decode(deserializer);
+return (var_field0, var_field1);}
+                }
+                
+                impl SseDecode for (String,u64,) {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_field0 = <String>::sse_decode(deserializer);
+let mut var_field1 = <u64>::sse_decode(deserializer);
 return (var_field0, var_field1);}
                 }
                 
@@ -2707,7 +2731,8 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::model::PrepareUplo
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
                     self.0.session_id.into_into_dart().into_dart(),
-self.0.files.into_into_dart().into_dart()
+self.0.files.into_into_dart().into_dart(),
+self.0.offsets.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -3382,6 +3407,11 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::webrtc::WsServerSd
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<Vec<(String,crate::api::model::FileDto,)>>::sse_encode(self.into_iter().collect(), serializer);}
                 }
                 
+                impl SseEncode for std::collections::HashMap<String, u64> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<Vec<(String,u64,)>>::sse_encode(self.into_iter().collect(), serializer);}
+                }
+                
                 impl SseEncode for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner< Dart2RustStreamReceiver>> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {let (ptr, size) = self.sse_encode_raw();
@@ -3638,6 +3668,12 @@ crate::api::model::DeviceType::Server => { 4 }
         for item in self { <(String,String,)>::sse_encode(item, serializer); }}
                 }
                 
+                impl SseEncode for Vec<(String,u64,)> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <(String,u64,)>::sse_encode(item, serializer); }}
+                }
+                
                 impl SseEncode for Vec<crate::api::discovery::RsDeviceChannel> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
@@ -3782,7 +3818,8 @@ crate::api::http::LsHttpClientVersion::V3 => { 1 }
                 impl SseEncode for crate::api::model::PrepareUploadResponseDto {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.session_id, serializer);
-<std::collections::HashMap<String, String>>::sse_encode(self.files, serializer);}
+<std::collections::HashMap<String, String>>::sse_encode(self.files, serializer);
+<std::collections::HashMap<String, u64>>::sse_encode(self.offsets, serializer);}
                 }
                 
                 impl SseEncode for crate::api::http::PrepareUploadResult {
@@ -3822,6 +3859,12 @@ crate::api::model::ProtocolType::Https => { 1 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.0, serializer);
 <String>::sse_encode(self.1, serializer);}
+                }
+                
+                impl SseEncode for (String,u64,) {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.0, serializer);
+<u64>::sse_encode(self.1, serializer);}
                 }
                 
                 impl SseEncode for crate::api::model::RegisterDto {
@@ -4174,12 +4217,12 @@ crate::api::webrtc::WsServerMessage::Error{code} => { <i32>::sse_encode(6, seria
 
 // Section: imports
 
-use crate::api::http::*;
 use crate::api::server::*;
-use crate::api::stream::*;
 use crate::api::cancel::*;
+use crate::api::stream::*;
 use crate::api::discovery::*;
-use crate::api::webrtc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::webrtc::*;
+use crate::api::http::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -4334,12 +4377,12 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::http::*;
 use crate::api::server::*;
-use crate::api::stream::*;
 use crate::api::cancel::*;
+use crate::api::stream::*;
 use crate::api::discovery::*;
-use crate::api::webrtc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::webrtc::*;
+use crate::api::http::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

@@ -150,10 +150,11 @@ impl LsHttpClient {
         file_id: &str,
         token: &str,
         content: model::transfer::FileContent,
+        content_offset: u64,
         progress: impl Fn(u64) + Send + 'static,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), ClientError> {
-        let body = upload_body(content, progress);
+        let body = upload_body(content, content_offset, progress);
         match self {
             LsHttpClient::V2(client) => {
                 client
@@ -194,10 +195,11 @@ impl LsHttpClient {
 /// upload that the receiver stores as a short (often empty) file.
 pub(super) fn upload_body(
     content: model::transfer::FileContent,
+    content_offset: u64,
     progress: impl Fn(u64) + Send + 'static,
 ) -> reqwest::Body {
     let mut sent = 0_u64;
-    let stream = content.into_stream().map(move |chunk| {
+    let stream = content.into_stream_from(content_offset).map(move |chunk| {
         let chunk = chunk?;
         sent += chunk.len() as u64;
         progress(sent);

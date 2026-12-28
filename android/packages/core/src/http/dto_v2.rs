@@ -108,6 +108,8 @@ pub struct PrepareUploadResponseDtoV2 {
     /// Map of file ID to file token.
     /// Only contains files that were accepted by the receiver.
     pub files: HashMap<String, String>,
+    #[serde(default)]
+    pub offsets: HashMap<String, u64>,
 }
 
 pub struct PrepareUploadResultV2 {

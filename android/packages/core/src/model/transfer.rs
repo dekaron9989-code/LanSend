@@ -52,8 +52,34 @@ impl FileContent {
     /// the peer would store a truncated (or empty) file and the transfer would
     /// look successful on this side.
     pub fn into_stream(self) -> FileStream {
+        self.into_stream_from(0)
+    }
+
+    /// Like [`Self::into_stream`], starting at a previously persisted byte
+    /// offset. Invalid offsets fail through the stream rather than silently
+    /// sending the wrong range.
+    pub fn into_stream_from(self, offset: u64) -> FileStream {
         match self {
             FileContent::Stream(rx) => {
+                if offset > 0 {
+                    let (tx, out_rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
+                    tokio::spawn(async move {
+                        let mut skip = offset;
+                        let mut rx = rx;
+                        while let Some(mut chunk) = rx.recv().await {
+                            if skip >= chunk.len() as u64 {
+                                skip -= chunk.len() as u64;
+                                continue;
+                            }
+                            if skip > 0 {
+                                chunk = chunk.slice(skip as usize..);
+                                skip = 0;
+                            }
+                            if tx.send(Ok(chunk)).await.is_err() { break; }
+                        }
+                    });
+                    return Box::pin(ReceiverStream::new(out_rx));
+                }
                 tracing::info!("Reading file content via byte stream from application");
                 Box::pin(ReceiverStream::new(rx).map(Ok))
             }
@@ -62,7 +88,13 @@ impl FileContent {
                 let (tx, rx) = mpsc::channel(FILE_CHANNEL_CAPACITY);
                 tokio::spawn(async move {
                     match tokio::fs::File::open(&path).await {
-                        Ok(file) => read_file_into_sender(file, tx).await,
+                        Ok(mut file) => {
+                            use tokio::io::AsyncSeekExt;
+                            match file.seek(std::io::SeekFrom::Start(offset)).await {
+                                Ok(_) => read_file_into_sender(file, tx).await,
+                                Err(e) => { let _ = tx.send(Err(e)).await; }
+                            }
+                        }
                         Err(e) => {
                             tracing::error!("Failed to open {}: {e}", path.display());
                             // Re-wrapped with the path: this message is what the
@@ -88,8 +120,14 @@ impl FileContent {
                 // SAFETY: the descriptor is owned by this transfer; wrapping it in
                 // a File transfers that ownership so it is closed once reading finishes.
                 let std_file = unsafe { std::fs::File::from_raw_fd(fd) };
-                let file = tokio::fs::File::from_std(std_file);
-                tokio::spawn(read_file_into_sender(file, tx));
+                let mut file = tokio::fs::File::from_std(std_file);
+                tokio::spawn(async move {
+                    use tokio::io::AsyncSeekExt;
+                    match file.seek(std::io::SeekFrom::Start(offset)).await {
+                        Ok(_) => read_file_into_sender(file, tx).await,
+                        Err(e) => { let _ = tx.send(Err(e)).await; }
+                    }
+                });
                 Box::pin(ReceiverStream::new(rx))
             }
         }

@@ -397,7 +397,10 @@ class PersistenceService {
   }
 
   bool getCreateChecksums() {
-    return _prefs.getBool(_createChecksums) ?? false;
+    // SHA-256 is part of the request identity used by receivers that keep
+    // resumable partial files. Without it those receivers must refuse to
+    // resume (or risk appending a different same-sized file).
+    return _prefs.getBool(_createChecksums) ?? true;
   }
 
   Future<void> setCreateChecksums(bool createChecksums) async {

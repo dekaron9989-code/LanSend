@@ -17,12 +17,12 @@
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
 - **Windows 1.7.3**：`LanSend_1.7.3_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3) 的 Assets 中）
-- **安卓 1.10.3**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3)）
-  - `LanShare-1.10.3-arm64-v8a.apk` — 47.4 MB，绝大多数手机
-  - `LanShare-1.10.3-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
-  - `LanShare-1.10.3-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
+- **安卓 1.10.6**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3)）
+  - `LanShare-1.10.6-arm64-v8a.apk` — 47.4 MB，绝大多数手机
+  - `LanShare-1.10.6-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
+  - `LanShare-1.10.6-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.3 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.3。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.3 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.6。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -68,7 +68,13 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 
 ## 当前版本（桌面端 1.7.3 / 安卓端 1.10.0）
 
-### 安卓 1.10.3 · 无障碍语义与文件类型图标
+### 安卓 1.10.6 · 跨连接断点续传
+
+- 发送端解析接收端 `prepare-upload` 返回的已确认偏移，Rust 原生按偏移 seek 或跳过字节流前缀，上传只发送剩余区间；进度按完整大小计算。
+- 新设备默认发送 SHA-256，供接收端安全绑定同设备、同名、同大小、同哈希的 `.part`；显式关闭仍尊重用户设置，此时接收端会安全地完整重传。
+- 1 GiB 实测：取消后桌面保留 107,479,040 字节分片；重发日志确认 `offset=107479040`，最终 1,073,741,824 字节且源/接收 SHA-256 一致。
+
+### 安卓 1.10.6 · 无障碍语义与文件类型图标
 
 - 全局开关行和列表入口统一暴露读屏语义：标题、说明、开关状态/当前值及可用性。
 - 任务摘要按首个文件扩展名显示图片、视频、音频、PDF、压缩包、APK、文本或 Office 类型图标。

@@ -30,6 +30,7 @@ class HttpUploadFile {
   final String? filePath;
   final List<int>? fileBytes;
   final int fileSize;
+  final int startOffset;
 
   HttpUploadFile({
     required this.remoteFileToken,
@@ -37,6 +38,7 @@ class HttpUploadFile {
     required this.filePath,
     required this.fileBytes,
     required this.fileSize,
+    this.startOffset = 0,
   });
 }
 
@@ -192,6 +194,7 @@ Future<void> setupHttpUploadIsolate(
                       path: !isContentUri ? filePath : null,
                       fileDescriptor: fileDescriptor,
                       contentLength: file.fileSize,
+                      startOffset: file.startOffset,
                       target: uploadTask.device,
                       remoteSessionId: uploadTask.remoteSessionId,
                       fileId: file.fileId,

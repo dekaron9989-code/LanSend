@@ -95,6 +95,9 @@ pub struct PrepareUploadRequestDto {
 pub struct PrepareUploadResponseDto {
     pub session_id: String,
     pub files: HashMap<String, String>,
+    /// Bytes already persisted by a receiver that supports resumable uploads.
+    #[serde(default)]
+    pub offsets: HashMap<String, u64>,
 }
 
 impl From<PrepareUploadRequestDto> for PrepareUploadRequestDtoV2 {
@@ -116,6 +119,7 @@ impl From<PrepareUploadResponseDtoV2> for PrepareUploadResponseDto {
         PrepareUploadResponseDto {
             session_id: v2.session_id,
             files: v2.files,
+            offsets: v2.offsets,
         }
     }
 }

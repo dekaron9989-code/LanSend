@@ -90,6 +90,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Session ID -> Cancel token
   final _hashCancelTokens = <String, rust_cancel.RsCancellationToken>{};
   final _pausedSessions = <String>{};
+  final _resumeOffsets = <String, Map<String, int>>{};
 
   bool isSessionPaused(String sessionId) => _pausedSessions.contains(sessionId);
 
@@ -447,6 +448,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     } else {
       try {
         fileMap = response.response!.files;
+        _resumeOffsets[sessionId] = {
+          for (final entry in response.response!.offsets.entries)
+            if (entry.value >= BigInt.zero && entry.value <= BigInt.from(0x7fffffffffffffff)) entry.key: entry.value.toInt(),
+        };
         final remoteSessionId = response.response!.sessionId;
         state = state.updateSession(
           sessionId: sessionId,
@@ -738,6 +743,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             filePath: file.path,
             fileBytes: file.bytes,
             fileSize: file.file.size,
+            startOffset: () {
+              final offset = _resumeOffsets[sessionId]?[file.file.id] ?? 0;
+              return offset >= 0 && offset < file.file.size ? offset : 0;
+            }(),
           ),
     ];
 
@@ -839,6 +848,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Closes the send-session and sends a cancel event to the receiver.
   void cancelSession(String sessionId) {
     _pausedSessions.remove(sessionId);
+    _resumeOffsets.remove(sessionId);
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
@@ -912,6 +922,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Closes the session
   void closeSession(String sessionId) {
     _pausedSessions.remove(sessionId);
+    _resumeOffsets.remove(sessionId);
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;

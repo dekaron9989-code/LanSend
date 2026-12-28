@@ -108,10 +108,14 @@ impl RsHttpClient {
         path: Option<String>,
         file_descriptor: Option<i32>,
         content_length: u64,
+        start_offset: u64,
         cancel_token: &RsCancellationToken,
     ) {
         let result = async {
             let content = resolve_file_content(binary, path, file_descriptor)?;
+            if start_offset > content_length {
+                return Err(RsHttpClientError::Other("Invalid resume offset".into()));
+            }
             let last_emit = std::cell::Cell::new(None::<std::time::Instant>);
             let progress_sink = sink.clone();
             let paused = cancel_token.paused.clone();
@@ -124,7 +128,8 @@ impl RsHttpClient {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
                 let now = std::time::Instant::now();
-                let is_final = sent >= content_length;
+                let committed = start_offset + sent;
+                let is_final = committed >= content_length;
                 if !is_final {
                     if let Some(last) = last_emit.get() {
                         if now.duration_since(last) < std::time::Duration::from_millis(20) {
@@ -136,7 +141,7 @@ impl RsHttpClient {
                 let progress = if content_length == 0 {
                     1.0
                 } else {
-                    (sent as f64 / content_length as f64).min(1.0)
+                    (committed as f64 / content_length as f64).min(1.0)
                 };
                 let _ = progress_sink.add(RsUploadEvent::Progress { progress });
             };
@@ -151,6 +156,7 @@ impl RsHttpClient {
                     file_id,
                     token,
                     content,
+                    start_offset,
                     progress,
                     cancel_token.inner.clone(),
                 )

@@ -22,6 +22,7 @@ class HttpUploadService {
     required String? path,
     required int? fileDescriptor,
     required int contentLength,
+    int startOffset = 0,
     required Device target,
     required String? remoteSessionId,
     required String fileId,
@@ -46,6 +47,7 @@ class HttpUploadService {
           path: path,
           fileDescriptor: fileDescriptor,
           contentLength: BigInt.from(contentLength),
+          startOffset: BigInt.from(startOffset),
           cancelToken: cancelToken,
         )
         .forEach((event) {
