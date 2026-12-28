@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
@@ -8,7 +9,6 @@ import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
-import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
@@ -77,39 +77,6 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
             child: _statusCard(context, ls, server, localIps, settings.https),
           ),
-          LsSectionHeader(title: '接收开关'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: LsCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Column(
-                children: [
-                  LsSwitchRow(
-                    title: '自动接收',
-                    subtitle: '对方一发就直接收下，不再逐次确认',
-                    icon: Icons.bolt_rounded,
-                    value: settings.quickSave,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setQuickSave(v),
-                  ),
-                  if (checkPlatformWithGallery())
-                    LsSwitchRow(
-                      title: '保存到相册',
-                      subtitle: '收到的图片和视频同时进相册',
-                      icon: Icons.photo_library_outlined,
-                      value: settings.saveToGallery,
-                      onChanged: (v) => context.ref.notifier(settingsProvider).setSaveToGallery(v),
-                    ),
-                  LsSwitchRow(
-                    title: '记录接收历史',
-                    subtitle: '在下方列表里保留最近收到的内容',
-                    icon: Icons.history_rounded,
-                    value: settings.saveToHistory,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setSaveToHistory(v),
-                  ),
-                ],
-              ),
-            ),
-          ),
           LsSectionHeader(
             title: '最近收到 · ${history.length}',
             action: history.isEmpty ? null : '全部',
@@ -153,6 +120,39 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
                 ),
               ),
             ),
+          LsSectionHeader(title: '接收开关'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  LsSwitchRow(
+                    title: '自动接收',
+                    subtitle: '对方一发就直接收下，不再逐次确认',
+                    icon: Icons.bolt_rounded,
+                    value: settings.quickSave,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setQuickSave(v),
+                  ),
+                  if (checkPlatformWithGallery())
+                    LsSwitchRow(
+                      title: '保存到相册',
+                      subtitle: '收到的图片和视频同时进相册',
+                      icon: Icons.photo_library_outlined,
+                      value: settings.saveToGallery,
+                      onChanged: (v) => context.ref.notifier(settingsProvider).setSaveToGallery(v),
+                    ),
+                  LsSwitchRow(
+                    title: '记录接收历史',
+                    subtitle: '在下方列表里保留最近收到的内容',
+                    icon: Icons.history_rounded,
+                    value: settings.saveToHistory,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setSaveToHistory(v),
+                  ),
+                ],
+              ),
+            ),
+          ),
           LsSectionHeader(title: '更多'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -163,14 +163,14 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
                   LsListTile(
                     icon: Icons.qr_code_2_rounded,
                     title: '接收设置与二维码',
-                    subtitle: '存储目录、接收 PIN、网页接收等',
+                    subtitle: '对方扫码就能连你 · 存储目录、接收 PIN、网页接收',
                     onTap: () => context.push(() => const _RawTabPage(title: '接收设置', child: ReceiveTab())),
                   ),
                   LsListTile(
-                    icon: Icons.health_and_safety_outlined,
-                    title: '连接诊断',
-                    subtitle: '收不到文件时逐项排查网络与权限',
-                    onTap: () => context.push(() => const TroubleshootPage()),
+                    icon: Icons.menu_book_rounded,
+                    title: '帮助与关于',
+                    subtitle: '使用说明、保存位置与常见问题',
+                    onTap: () => context.push(() => const LsHelpPage()),
                   ),
                   LsListTile(
                     icon: Icons.campaign_outlined,

@@ -303,8 +303,13 @@ async fn write_file_from_receiver(
             .await
             .map_err(|e| format!("Failed to write file: {e}"))?;
         if let Some(progress_tx) = &progress_tx {
-            // Progress is best-effort: drop the event when the consumer lags.
-            let _ = progress_tx.try_send(written);
+            if written >= expected_size {
+                // 最终进度（100%）必须送达：队列满时等待消费，不能像中间进度那样丢弃。
+                let _ = progress_tx.send(written).await;
+            } else {
+                // Progress is best-effort: drop the event when the consumer lags.
+                let _ = progress_tx.try_send(written);
+            }
         }
     }
     file.flush()

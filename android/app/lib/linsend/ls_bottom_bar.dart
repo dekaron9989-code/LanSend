@@ -25,27 +25,58 @@ class LsBottomBar extends StatefulWidget {
   State<LsBottomBar> createState() => _LsBottomBarState();
 }
 
-class _LsBottomBarState extends State<LsBottomBar> {
+class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
   String? _sessionId;
   int _doneBytes = 0;
   DateTime _sampleAt = DateTime.now();
   double _speed = 0; // bytes / s
 
-  /// 速度是「两次采样之间的增量」，所以必须有个低频心跳兜底：进度停住时也能把速度归零
+  /// 速度是「两次采样之间的增量」，所以传输时需要一个低频心跳兜底：进度停住时也能把速度归零。
+  /// 以前这个 Timer 不管有没有任务、App 在不在前台都每 900ms 唤醒一次 setState，
+  /// 待机时白耗电；现在只在「有活动传输 且 App 在前台」时才跑。
   Timer? _heartbeat;
+  bool _foreground = true;
+
+  static bool _isForeground(AppLifecycleState? s) => s == null || s == AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
-    _heartbeat = Timer.periodic(const Duration(milliseconds: 900), (_) {
-      if (mounted) setState(() {});
-    });
+    _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _heartbeat?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final fg = _isForeground(state);
+    if (fg == _foreground) return;
+    _foreground = fg;
+    if (!fg) {
+      // 进后台：停心跳，不再唤醒 UI 线程
+      _heartbeat?.cancel();
+      _heartbeat = null;
+    } else if (mounted) {
+      // 回前台：重新 build 一次，由 _syncHeartbeat 按是否有任务决定是否重启
+      setState(() {});
+    }
+  }
+
+  void _syncHeartbeat(bool needed) {
+    if (needed && _foreground) {
+      _heartbeat ??= Timer.periodic(const Duration(milliseconds: 900), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!needed) {
+      _heartbeat?.cancel();
+      _heartbeat = null;
+    }
   }
 
   static SendSessionState? _activeSession(Map<String, SendSessionState> sessions) {
@@ -84,6 +115,7 @@ class _LsBottomBarState extends State<LsBottomBar> {
     final transfers = context.ref.watch(fileTransferProvider);
     final sessions = context.ref.watch(sendProvider);
     final session = _activeSession(sessions);
+    _syncHeartbeat(session != null);
     if (session == null) {
       _sessionId = null;
       _speed = 0;

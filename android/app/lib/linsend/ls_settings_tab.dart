@@ -2,12 +2,12 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_diagnose_page.dart';
 import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
-import 'package:localsend_app/pages/troubleshoot_page.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -87,7 +87,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           ),
           const SizedBox(height: 14),
 
-          // 卡片一：本机身份
+          // ① 本机身份（名称）
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
             child: LsCard(
@@ -131,7 +131,40 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片二：本机地址（大号，照着念给对方就能连）
+          // ② 网络（监听端口）
+          LsSectionHeader(title: '网络'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('监听端口', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 3),
+                  Text('默认 53317；改完会重启接收服务', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: LsField(
+                          controller: _port,
+                          hint: '53317',
+                          keyboardType: TextInputType.number,
+                          icon: Icons.settings_ethernet_rounded,
+                          onSubmitted: (v) => _savePort(v),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      LsButton(label: '应用', height: 46, onPressed: () => _savePort(_port.text)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // ③ 本机连接信息（大号，照着念给对方就能连）
           LsSectionHeader(title: '本机连接信息'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -169,7 +202,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片三：外观（主题三选一）
+          // ④ 外观（主题 + 主题包 + 动效）
           LsSectionHeader(title: '外观'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -261,78 +294,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片四：传输
-          LsSectionHeader(title: '传输'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: LsCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Column(
-                children: [
-                  LsSwitchRow(
-                    title: '文件校验（SHA-256）',
-                    subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',
-                    icon: Icons.verified_outlined,
-                    value: settings.createChecksums && settings.verifyChecksums,
-                    onChanged: (v) {
-                      context.ref.notifier(settingsProvider).setCreateChecksums(v);
-                      context.ref.notifier(settingsProvider).setVerifyChecksums(v);
-                      showLsToast(context, v ? '已开启文件校验' : '已关闭文件校验');
-                    },
-                  ),
-                  LsSwitchRow(
-                    title: '加密传输（HTTPS）',
-                    subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
-                    icon: Icons.lock_outline_rounded,
-                    value: settings.https,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
-                  ),
-                  LsSwitchRow(
-                    title: '完成即保存到历史',
-                    subtitle: '传输完成后自动清理缓存',
-                    icon: Icons.auto_delete_outlined,
-                    value: settings.autoFinish,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setAutoFinish(v),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // 卡片三：端口
-          LsSectionHeader(title: '网络'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: LsCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('监听端口', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 3),
-                  Text('默认 53317；改完会重启接收服务', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LsField(
-                          controller: _port,
-                          hint: '53317',
-                          keyboardType: TextInputType.number,
-                          icon: Icons.settings_ethernet_rounded,
-                          onSubmitted: (v) => _savePort(v),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      LsButton(label: '应用', height: 46, onPressed: () => _savePort(_port.text)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // 卡片四：存储位置（自定义保存目录）
+          // ⑤ 存储位置（自定义保存目录）
           LsSectionHeader(title: '存储位置'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -393,7 +355,45 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             ),
           ),
 
-          // 卡片五：入口
+          // ⑥ 传输（校验 / 加密 / 收尾）
+          LsSectionHeader(title: '传输'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+            child: LsCard(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  LsSwitchRow(
+                    title: '文件校验（SHA-256）',
+                    subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',
+                    icon: Icons.verified_outlined,
+                    value: settings.createChecksums && settings.verifyChecksums,
+                    onChanged: (v) {
+                      context.ref.notifier(settingsProvider).setCreateChecksums(v);
+                      context.ref.notifier(settingsProvider).setVerifyChecksums(v);
+                      showLsToast(context, v ? '已开启文件校验' : '已关闭文件校验');
+                    },
+                  ),
+                  LsSwitchRow(
+                    title: '加密传输（HTTPS）',
+                    subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
+                    icon: Icons.lock_outline_rounded,
+                    value: settings.https,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
+                  ),
+                  LsSwitchRow(
+                    title: '完成即保存到历史',
+                    subtitle: '传输完成后自动清理缓存',
+                    icon: Icons.auto_delete_outlined,
+                    value: settings.autoFinish,
+                    onChanged: (v) => context.ref.notifier(settingsProvider).setAutoFinish(v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // ⑦ 入口
           LsSectionHeader(title: '更多'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
@@ -416,8 +416,8 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   LsListTile(
                     icon: Icons.health_and_safety_outlined,
                     title: '连接诊断',
-                    subtitle: '对方搜不到 / 发不出去时逐项检查',
-                    onTap: () => context.push(() => const TroubleshootPage()),
+                    subtitle: '网络、服务、端口、权限逐项真检测（全 App 唯一入口）',
+                    onTap: () => context.push(() => const LsDiagnosePage()),
                   ),
                 ],
               ),

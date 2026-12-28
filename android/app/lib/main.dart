@@ -112,9 +112,10 @@ class LocalSendApp extends StatelessWidget {
               darkTheme: darkTheme,
               themeMode: effectiveThemeMode,
               builder: (context, child) {
-                // 系统开了「移除动画」时，不管设置里开没开都按静态渲染
+                // 系统开了「移除动画」时，不管设置里开没开都按静态渲染；
+                // 切到后台时由 _MotionGate 把动效整体暂停（控制器全部 stop，零帧消耗）
                 final systemStill = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-                return LsMotion(
+                return _MotionGate(
                   enabled: fxMotion && !systemStill,
                   child: WindowBrightnessWatcher(child: TvTextFieldShortcuts(child: child!)),
                 );
@@ -145,5 +146,51 @@ class LocalSendApp extends StatelessWidget {
       );
     }
     return result;
+  }
+}
+
+
+/// 切到后台就暂停全部主题动效：把 [LsMotion] 置为 false，
+/// 所有特效组件收到后都会 stop 自己的 AnimationController，不再逐帧重绘。
+/// 回到前台自动恢复；设置里关掉「主题动效」时仍然全程静态。
+class _MotionGate extends StatefulWidget {
+  final bool enabled;
+  final Widget child;
+
+  const _MotionGate({required this.enabled, required this.child});
+
+  @override
+  State<_MotionGate> createState() => _MotionGateState();
+}
+
+class _MotionGateState extends State<_MotionGate> with WidgetsBindingObserver {
+  bool _foreground = true;
+
+  static bool _isForeground(AppLifecycleState? s) => s == null || s == AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final fg = _isForeground(state);
+    if (fg != _foreground && mounted) {
+      setState(() => _foreground = fg);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LsMotion(enabled: widget.enabled && _foreground, child: widget.child);
   }
 }

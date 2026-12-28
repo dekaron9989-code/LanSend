@@ -694,14 +694,49 @@ Future<void> _handleFileUpload({
           fileDescriptor: target.fileDescriptor,
           fileSize: dartFile.size,
         );
-    await for (final progress in progressStream) {
-      emit(
-        HttpServerFileUploadProgressEvent(
-          sessionId: sessionId,
-          fileId: fileId,
-          progress: progress,
-        ),
-      );
+
+    // 进度到 100% 时文件其实已经写完。正常情况下结果流会立刻关闭；如果因为任何
+    // 原因迟迟不关闭，最多再等 3 秒就当作传输结束继续往下走 —— 否则接收界面会
+    // 永远停在 100% 的「正在接收文件」，只能点取消退出。
+    final done = Completer<void>();
+    Object? streamError;
+    Timer? finishWatchdog;
+    late final StreamSubscription<double> sub;
+    sub = progressStream.listen(
+      (progress) {
+        emit(
+          HttpServerFileUploadProgressEvent(
+            sessionId: sessionId,
+            fileId: fileId,
+            progress: progress,
+          ),
+        );
+        if (progress >= 1.0) {
+          finishWatchdog ??= Timer(const Duration(seconds: 3), () {
+            if (!done.isCompleted) {
+              _logger.warning('Progress stream of $fileId did not close after reaching 100%; finishing anyway');
+              done.complete();
+              // ignore: discarded_futures
+              sub.cancel();
+            }
+          });
+        }
+      },
+      onDone: () {
+        finishWatchdog?.cancel();
+        if (!done.isCompleted) done.complete();
+      },
+      onError: (Object e, StackTrace st) {
+        finishWatchdog?.cancel();
+        streamError = e;
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+    await done.future;
+    final error = streamError;
+    if (error != null) {
+      throw error;
     }
   } catch (e, st) {
     // The incomplete file is kept: a retry of this file overwrites it, and
@@ -714,6 +749,7 @@ Future<void> _handleFileUpload({
   try {
     String? filePath;
     bool savedToGallery = false;
+    String? scanPath;
     if (shouldSaveToGallery) {
       (savedToGallery, filePath) = await saveCachedFileToGallery(
         cachedPath: target.displayPath,
@@ -726,10 +762,9 @@ Future<void> _handleFileUpload({
       filePath = target.displayPath;
       final path = target.path;
       if (Platform.isAndroid && path != null) {
-        // Scan before reporting success so Android can handle the saved file correctly
-        // when it is moved to Trash, allowing another file with the same name.
-        // https://github.com/localsend/localsend/issues/2007
-        await scanFileAndroid(path: path);
+        // 媒体扫描放到「已完成」事件之后异步做：个别机型上 MediaScanner 回调很慢
+        // 甚至不回调，以前在这里 await 会把接收完成拖住最多 30 秒（界面停在 100%）。
+        scanPath = path;
       }
     }
 
@@ -743,6 +778,10 @@ Future<void> _handleFileUpload({
         error: null,
       ),
     );
+    final path = scanPath;
+    if (path != null) {
+      unawaited(scanFileAndroid(path: path));
+    }
   } catch (e, st) {
     _logger.severe('Failed to post-process file', e, st);
     emitFailed(e);

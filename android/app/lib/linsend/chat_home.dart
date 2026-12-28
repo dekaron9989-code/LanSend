@@ -7,6 +7,7 @@ import 'package:localsend_app/linsend/chat_page.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_connect_sheet.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_qr_scan.dart';
 import 'package:localsend_app/linsend/ls_share_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
@@ -54,6 +55,26 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
       child: const LsConnectSheet(),
     );
     if (device == null || !mounted) return;
+    await _openConnected(device);
+  }
+
+  /// 首页「扫码连接」：先扫对方二维码，识别出 IP:端口后再走手动连接那套握手流程
+  Future<void> _scanConnect() async {
+    final target = await Navigator.of(context).push<LsScanTarget>(
+      MaterialPageRoute(builder: (_) => const LsQrScanPage()),
+    );
+    if (target == null || !mounted) return;
+    final device = await showLsSheet<Device>(
+      context,
+      title: '扫码连接',
+      child: LsConnectSheet(initialHost: target.host, initialPort: target.port),
+    );
+    if (device == null || !mounted) return;
+    await _openConnected(device);
+  }
+
+  Future<void> _openConnected(Device device) async {
+    if (!mounted) return;
     final peer = ChatStore.instance.ensurePeer(
       device.fingerprint,
       alias: device.alias,
@@ -91,6 +112,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             children: [
               _header(context, ls, alias, devices.length),
               _heroCard(context, ls, devices.length, peers.length, ChatStore.instance.unreadCount),
+              _quickActions(context, ls),
               _shareBanner(context, ls),
               _nearbySection(context, ls, devices),
               if (peers.isNotEmpty) ...[
@@ -117,6 +139,97 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           ),
         );
       },
+    );
+  }
+
+  /// 快捷连接：手动连接 / 扫码连接，两个入口并排放在地址卡下方，所有主题统一
+  Widget _quickActions(BuildContext context, LsColor ls) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 10, Ls.pagePad, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: _quickTile(
+              context,
+              ls,
+              icon: Icons.add_link_rounded,
+              title: '手动连接',
+              subtitle: '输入 IP 或端口',
+              onTap: _manualConnect,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _quickTile(
+              context,
+              ls,
+              icon: Icons.qr_code_scanner_rounded,
+              title: '扫码连接',
+              subtitle: '对准对方的二维码',
+              onTap: _scanConnect,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickTile(
+    BuildContext context,
+    LsColor ls, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    final iconBg = ls.isPixel
+        ? LsColor.pixelYellow
+        : ls.isHolo
+            ? Colors.white
+            : ls.isNeon
+                ? ls.accent.withValues(alpha: 0.12)
+                : ls.accentSoft;
+    final iconFg = ls.isPixel
+        ? LsColor.pixelInk
+        : ls.isHolo
+            ? LsColor.holoInk
+            : ls.isNeon
+                ? ls.accent
+                : ls.accent;
+    return LsCard(
+      padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 6 : 11),
+              border: ls.isPixel
+                  ? Border.all(color: LsColor.pixelInk, width: 1.8)
+                  : ls.isHolo
+                      ? Border.all(color: LsColor.holoInk, width: 1.6)
+                      : ls.isNeon
+                          ? Border.all(color: ls.accent.withValues(alpha: 0.45), width: 1)
+                          : null,
+            ),
+            child: Icon(icon, size: 18, color: iconFg),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2)),
+                const SizedBox(height: 2),
+                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -204,7 +317,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               const Spacer(),
               LsIconButton(icon: Icons.radar_rounded, busy: _scanning, onPressed: _scan),
               const SizedBox(width: 8),
-              LsIconButton(icon: Icons.add_link_rounded, onPressed: _manualConnect),
+              LsIconButton(icon: Icons.qr_code_scanner_rounded, onPressed: _scanConnect),
             ],
           ),
           const SizedBox(height: 4),
@@ -397,7 +510,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           const SizedBox(height: 8),
           Container(height: 1, color: ls.line.withValues(alpha: 0.7)),
           const SizedBox(height: 8),
-          Text('对方搜不到你时，让他在「手动连接」里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+          Text('对方搜不到你时，让他在「手动连接 / 扫码连接」里连你', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
         ],
       ),
     );
@@ -485,7 +598,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             ],
           ),
           const SizedBox(height: 6),
-          Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: hintColor, fontSize: 10.5, height: 1.3)),
+          Text('对方搜不到你时，让他在「手动连接 / 扫码连接」里连你', style: TextStyle(color: hintColor, fontSize: 10.5, height: 1.3)),
         ],
       ),
     );
@@ -556,15 +669,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40)),
-                    const SizedBox(width: 8),
-                    Expanded(child: LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.ghost, onPressed: _manualConnect, height: 40)),
-                  ],
-                ),
+                LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40, expand: true),
                 const SizedBox(height: 9),
-                Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+                Text('对方搜不到你时，让他在「手动连接 / 扫码连接」里连你', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
               ],
             ),
           ),
@@ -615,15 +722,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40)),
-              const SizedBox(width: 10),
-              LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.ghost, onPressed: _manualConnect, height: 40),
-            ],
-          ),
+          LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 40, expand: true),
           const SizedBox(height: 10),
-          Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.35)),
+          Text('对方搜不到你时，让他在「手动连接 / 扫码连接」里连你', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.35)),
         ],
       ),
     );
@@ -678,15 +779,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 42)),
-                    const SizedBox(width: 10),
-                    LsButton(label: '手动连接', icon: Icons.add_link_rounded, variant: LsButtonVariant.soft, onPressed: _manualConnect, height: 42),
-                  ],
-                ),
+                LsButton(label: '扫描设备', icon: Icons.radar_rounded, onPressed: _scan, height: 42, expand: true),
                 const SizedBox(height: 10),
-                Text('对方搜不到你时，让他在手动连接里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
+                Text('对方搜不到你时，让他在「手动连接 / 扫码连接」里连你', style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.3)),
               ],
             ),
           ),
@@ -771,9 +866,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         child: LsEmpty(
           icon: Icons.wifi_find_rounded,
           title: '正在寻找同一局域网的设备…',
-          subtitle: '让对方的 LanShare / LocalSend 保持在前台，或点右上角雷达立即扫描。',
-          actionLabel: '立即扫描',
-          onAction: _scan,
+          subtitle: '让对方的 LanShare 保持在前台；还搜不到，就用下面的「手动连接」或「扫码连接」。',
         ),
       );
     }
@@ -933,7 +1026,13 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         ? '还没有消息'
         : last.kind == ChatMessageKind.text
             ? (last.text ?? '')
-            : '📄 ${last.fileName ?? '文件'}';
+            : last.outgoing
+                ? '📄 ${last.fileName ?? '文件'}'
+                : last.status == ChatMessageStatus.sending
+                    ? '📥 正在接收 ${last.fileName ?? '文件'}'
+                    : last.status == ChatMessageStatus.failed
+                        ? '⚠️ 未接收 ${last.fileName ?? '文件'}'
+                        : '📄 ${last.fileName ?? '文件'}';
     final online = device?.channels.whereType<HttpChannel>().any((c) => c.outbound == ChannelOutbound.reachable) ?? false;
 
     return Padding(

@@ -10,6 +10,10 @@ import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/state/server/server_state.dart';
+import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -46,6 +50,16 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   bool _reconnecting = false;
 
   String get _fp => widget.peer.fingerprint;
+
+  /// 附近设备里同一台设备的最新快照：从「最近会话」进来时带的是历史 Device，
+  /// 它的通道状态可能早就过期（显示「离线」但对方其实在线），这里优先用实时快照。
+  Device? _live;
+
+  Device? get _device {
+    final live = _live;
+    if (live != null) return live;
+    return widget.device;
+  }
 
   @override
   void initState() {
@@ -109,7 +123,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
 
   /// 在线判定：必须有可达的 HTTP 通道；刚手动连接成功的设备可能还没带 channel 信息，视为在线。
   bool get _online {
-    final d = widget.device;
+    final d = _device;
     if (d == null) return false;
     final channels = d.channels.whereType<HttpChannel>().toList();
     if (channels.isEmpty) return true;
@@ -117,7 +131,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   String get _subtitle {
-    final device = widget.device;
+    final device = _device;
     if (device == null) return '离线 · 从首页重新连接后可发送';
     if (!_online) return '离线 · 点下方重新连接';
     final channel = device.channels.whereType<HttpChannel>().firstOrNull;
@@ -355,9 +369,27 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     showLsToast(context, '已复制');
   }
 
+  /// 收到的文件消息（id = `in-file-<fileId>`）此刻是否正在接收，以及实时进度 0..1
+  (bool, double) _liveIncoming(ChatMessage m, FileTransferNotifier transfers, ServerState? serverState) {
+    if (m.outgoing || m.kind != ChatMessageKind.file || m.status != ChatMessageStatus.sending) {
+      return (false, 0);
+    }
+    const prefix = 'in-file-';
+    if (!m.id.startsWith(prefix)) return (false, 0);
+    final fileId = m.id.substring(prefix.length);
+    final session = serverState?.session;
+    if (session == null || !session.files.containsKey(fileId)) return (false, 0);
+    final progress = transfers.getProgress(sessionId: session.sessionId, fileId: fileId);
+    return (true, progress.clamp(0.0, 1.0));
+  }
+
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
+    // 会话里实时显示「正在接收」进度：监听接收会话与逐文件进度
+    final transfers = context.ref.watch(fileTransferProvider);
+    final serverState = context.ref.watch(serverProvider);
+    _live = context.ref.watch(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == _fp);
     return AnimatedBuilder(
       animation: ChatStore.instance,
       builder: (context, _) {
@@ -425,12 +457,19 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                           return Column(
                             children: [
                               if (showTime) _TimeDivider(time: m.time, ls: ls),
-                              _Bubble(
-                                message: m,
-                                ls: ls,
-                                onRetry: () => _resend(m),
-                                onOpen: () => _openReceived(m),
-                                onCopy: () => _copyText(m),
+                              Builder(
+                                builder: (_) {
+                                  final live = _liveIncoming(m, transfers, serverState);
+                                  return _Bubble(
+                                    message: m,
+                                    ls: ls,
+                                    onRetry: () => _resend(m),
+                                    onOpen: () => _openReceived(m),
+                                    onCopy: () => _copyText(m),
+                                    incomingActive: live.$1,
+                                    incomingProgress: live.$2,
+                                  );
+                                },
                               ),
                             ],
                           );
@@ -688,12 +727,18 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onCopy;
 
+  /// 来件正在接收中，以及实时进度 0..1
+  final bool incomingActive;
+  final double incomingProgress;
+
   const _Bubble({
     required this.message,
     required this.ls,
     required this.onRetry,
     required this.onOpen,
     required this.onCopy,
+    this.incomingActive = false,
+    this.incomingProgress = 0,
   });
 
   @override
@@ -867,7 +912,27 @@ class _Bubble extends StatelessWidget {
                           ),
                           if (message.status == ChatMessageStatus.sending) ...[
                             const SizedBox(height: 6),
-                            LsProgress(value: 0, height: 5, animated: true),
+                            if (incomingActive) ...[
+                              LsProgress(value: incomingProgress, height: 5),
+                              const SizedBox(height: 3),
+                              Text(
+                                incomingProgress <= 0 ? '正在接收…' : '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%',
+                                style: TextStyle(
+                                  color: out ? outFg.withValues(alpha: 0.85) : ls.textDim,
+                                  fontSize: 10.5,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ] else ...[
+                              LsProgress(value: 0, height: 5, animated: true),
+                            ],
+                          ],
+                          if (!out && message.status == ChatMessageStatus.failed) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              '未完成（对方取消了发送或连接中断）',
+                              style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
+                            ),
                           ],
                         ],
                       ),

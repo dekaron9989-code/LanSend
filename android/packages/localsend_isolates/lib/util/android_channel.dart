@@ -14,12 +14,12 @@ Future<void> scanFileAndroid({required String path}) async {
         .invokeMethod<bool>('scanFile', {
           'path': path,
         })
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 8));
     if (scanned != true) {
       _logger.warning('Android media scan returned no URI for the saved file: $path');
     }
   } on TimeoutException {
-    _logger.warning('Android media scan timed out after 30 seconds for the saved file: $path');
+    _logger.warning('Android media scan timed out after 8 seconds for the saved file: $path');
   } catch (e, st) {
     _logger.warning('Android media scan failed for the saved file: $path', e, st);
   }

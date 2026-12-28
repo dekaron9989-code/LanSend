@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/ls_qr_scan.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
@@ -18,17 +19,22 @@ import 'package:refena_flutter/refena_flutter.dart';
 /// 手动连接：IP 与端口分开填写（端口默认沿用本机端口，即 53317）。
 /// 依次尝试 https / http 两种协议，任一成功即返回 [Device]。
 class LsConnectSheet extends StatefulWidget {
-  const LsConnectSheet({super.key});
+  /// 扫码识别出来的地址：预填后自动开始连接
+  final String? initialHost;
+  final int? initialPort;
+
+  const LsConnectSheet({super.key, this.initialHost, this.initialPort});
 
   @override
   State<LsConnectSheet> createState() => _LsConnectSheetState();
 }
 
 class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
-  final _ip = TextEditingController();
-  late final _port = TextEditingController(text: '${ref.read(settingsProvider).port}');
+  late final _ip = TextEditingController(text: widget.initialHost ?? '');
+  late final _port = TextEditingController(text: '${widget.initialPort ?? ref.read(settingsProvider).port}');
   bool _busy = false;
   String? _error;
+  String? _hint;
 
   // 四步诊断：本机网络 → 端口可达 → 协议握手 → 设备识别
   LsStepState _sLocal = LsStepState.idle;
@@ -44,6 +50,12 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
   void initState() {
     super.initState();
     _checkLocal();
+    if (widget.initialHost != null) {
+      // 扫码进来的：等首帧布局完成就直接开始握手
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _submit();
+      });
+    }
   }
 
   @override
@@ -51,6 +63,21 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
     _ip.dispose();
     _port.dispose();
     super.dispose();
+  }
+
+  /// 扫码：对准对方 App 里的二维码，识别出 IP 与端口后直接开始连接
+  Future<void> _scan() async {
+    final target = await Navigator.of(context).push<LsScanTarget>(
+      MaterialPageRoute(builder: (_) => const LsQrScanPage()),
+    );
+    if (target == null || !mounted) return;
+    setState(() {
+      _ip.text = target.host;
+      if (target.port != null) _port.text = '${target.port}';
+      _error = null;
+      _hint = '已从二维码识别：${target.display}';
+    });
+    await _submit();
   }
 
   void _checkLocal() {
@@ -72,8 +99,18 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
   }
 
   Future<void> _submit() async {
-    final ip = _ip.text.trim();
-    final port = int.tryParse(_port.text.trim());
+    var ip = _ip.text.trim();
+    var port = int.tryParse(_port.text.trim());
+    // 兼容直接粘贴整段二维码内容：http://192.168.4.8:53317 / 192.168.4.8:53317
+    if (ip.contains('://') || ip.contains('/') || ip.contains(':')) {
+      final parsed = parseLsScanTarget(ip);
+      if (parsed != null) {
+        ip = parsed.host;
+        if (parsed.port != null) port = parsed.port;
+        _ip.text = ip;
+        _port.text = '$port';
+      }
+    }
     if (ip.isEmpty) {
       setState(() => _error = '请先填写 IP 地址');
       return;
@@ -162,6 +199,26 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          LsButton(
+            label: '扫码连接 · 对准对方二维码',
+            icon: Icons.qr_code_scanner_rounded,
+            variant: LsButtonVariant.soft,
+            expand: true,
+            height: 44,
+            onPressed: _busy ? null : _scan,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: Container(height: 1, color: ls.line)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text('或手动填写', style: TextStyle(color: ls.textDim, fontSize: 11)),
+              ),
+              Expanded(child: Container(height: 1, color: ls.line)),
+            ],
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -200,6 +257,16 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
               ),
             ],
           ),
+          if (_hint != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.qr_code_2_rounded, size: 14, color: ls.accent),
+                const SizedBox(width: 6),
+                Expanded(child: Text(_hint!, style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600))),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             '默认端口 53317。软件会先试加密传输（https），失败再退回 http。',

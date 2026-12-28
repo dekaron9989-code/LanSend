@@ -168,6 +168,12 @@ class ChatStore extends ChangeNotifier {
         }
         for (final list in _messages.values) {
           list.sort((a, b) => a.time.compareTo(b.time));
+          for (final m in list) {
+            // 上次进程被杀时还在「接收中」的来件，已经不可能继续了
+            if (!m.outgoing && m.kind == ChatMessageKind.file && m.status == ChatMessageStatus.sending) {
+              m.status = ChatMessageStatus.failed;
+            }
+          }
         }
       }
     } catch (e) {
@@ -192,6 +198,35 @@ class ChatStore extends ChangeNotifier {
     );
     peers[fingerprint] = peer;
     return peer;
+  }
+
+  ChatMessage? messageById(String fingerprint, String id) {
+    final list = _messages[fingerprint];
+    if (list == null) return null;
+    for (final m in list) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  /// 同一个 id 已存在就原地替换（例如「正在接收」占位消息 → 已完成 / 失败），否则追加。
+  ChatMessage upsertMessage(ChatMessage message, {bool markUnread = false}) {
+    final list = _messages[message.peerFingerprint] ??= [];
+    final index = list.indexWhere((m) => m.id == message.id);
+    if (index >= 0) {
+      list[index] = message;
+    } else {
+      list.add(message);
+    }
+    if (list.length > maxMessagesPerPeer) {
+      list.removeRange(0, list.length - maxMessagesPerPeer);
+    }
+    final peer = ensurePeer(message.peerFingerprint);
+    peer.lastTime = peer.lastTime.isAfter(message.time) ? peer.lastTime : message.time;
+    if (markUnread) peer.unread = true;
+    notifyListeners();
+    save();
+    return message;
   }
 
   ChatMessage addMessage(ChatMessage message, {bool markUnread = false}) {

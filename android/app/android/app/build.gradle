@@ -47,11 +47,20 @@ android {
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion 36
         ndk {
-            // 只有 64 位产物完整，直接按 arm64 出包，避免 32 位设备装上闪退
-            abiFilters "arm64-v8a"
+            // 单 ABI 出包：构建脚本在 gradle.properties 里写 targetAbi
+            // (arm64-v8a / armeabi-v7a / x86_64)，默认 arm64-v8a
+            abiFilters((project.findProperty("targetAbi") ?: "arm64-v8a").toString())
         }
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
+    }
+
+    packagingOptions {
+        // 插件 AAR 自带的多 ABI .so 不受 abiFilters 约束，这里按 targetAbi 兜底剔除
+        def targetAbi = (project.findProperty("targetAbi") ?: "arm64-v8a").toString()
+        ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"].findAll { it != targetAbi }.each { abi ->
+            exclude "lib/${abi}/**"
+        }
     }
 
     signingConfigs {

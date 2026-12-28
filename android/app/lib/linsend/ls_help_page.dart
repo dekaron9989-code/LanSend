@@ -8,7 +8,7 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 class LsHelpPage extends StatelessWidget {
   const LsHelpPage({super.key});
 
-  static const appVersion = '1.6.0';
+  static const appVersion = '1.7.2';
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +40,7 @@ class LsHelpPage extends StatelessWidget {
                         ('1 · 让对方也打开 LanShare', '两台设备连同一个 Wi-Fi / 热点，保持 App 在前台。'),
                         ('2 · 等设备出现', '首页“附近设备”里出现对方名字后，点它就能进聊天。'),
                         ('3 · 直接发', '输入框发文字，加号发文件/图片/文件夹；对方点接收即可。'),
-                        ('4 · 收不到就手动连', '把首页“本机地址”（IP:端口）念给对方，在“手动连接”里填进去。'),
+                        ('4 · 手动连接 / 扫码连接', '收不到时，把首页“本机地址”（IP:端口）填进“手动连接”；或让对方在首页打开二维码，用“扫码连接”扫一下自动连上。'),
                       ],
                     ),
                     const LsSectionHeader(title: '收文件存在哪里'),
@@ -60,6 +60,7 @@ class LsHelpPage extends StatelessWidget {
                         ('13 套主题包', '设置 → 主题包：4 套基础配色、4 套特效主题、5 套新风格，点一下立即生效并记住。'),
                         ('主题动效', '可以整体关掉（流动性背景、雷达、纸屑、流光全部静态化），更省电。'),
                         ('跟随系统减动效', '系统开启“移除动画”时，App 会自动停用动效。'),
+                        ('后台自动省电', '切到后台会暂停全部动效和底部状态刷新；不在传输时不唤醒界面，待机基本零耗电。'),
                       ],
                     ),
                     const LsSectionHeader(title: '安全与隐私'),
@@ -88,6 +89,7 @@ class LsHelpPage extends StatelessWidget {
                       const [
                         ('对方一直搜不到', '多为路由器开了 AP 隔离 / 访客网络，或系统拦截了本地网络权限；改用手机热点最稳。'),
                         ('发到一半失败', '锁屏后系统会挂起后台任务，保持屏幕常亮再发一次即可。'),
+                        ('想确认哪里不通', '设置 → 连接诊断：逐项真检测网络、服务、端口、发现、权限与存储，并给出一键修复按钮。'),
                         ('提示证书不一致', '对方重装过 App，指纹变了；在连接提示里确认新指纹后继续。'),
                         ('换手机怎么保留会话', '会话记录仅存本机，卸载会清空；重要文件请在系统相册/文件里另存。'),
                       ],
@@ -125,7 +127,7 @@ class LsHelpPage extends StatelessWidget {
                             const SizedBox(height: 14),
                             Divider(height: 1, color: ls.line),
                             const SizedBox(height: 12),
-                            _kv(ls, '版本', '$appVersion（versionCode 10）'),
+                            _kv(ls, '版本', '$appVersion（versionCode 13）'),
                             _kv(ls, '包名', 'com.lanshare.app'),
                             _kv(ls, '协议', 'LocalSend v2 · 端口 53317'),
                             _kv(ls, '签名', '自签证书 · v2/v3 校验'),

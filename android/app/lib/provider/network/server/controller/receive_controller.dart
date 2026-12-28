@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,8 +8,6 @@ import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_receive_card.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
-import 'package:localsend_app/pages/home_page.dart';
-import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
@@ -26,7 +25,6 @@ import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
-import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_status.dart';
@@ -50,7 +48,67 @@ final _logger = Logger('ReceiveController');
 class ReceiveController {
   final ServerUtils server;
 
+  /// 「某文件已到 100%」之后等待结果事件的兜底计时器（key: sessionId/fileId）
+  final Map<String, Timer> _uploadResultWatchdogs = {};
+
   ReceiveController(this.server);
+
+  void _cancelWatchdog(String sessionId, String fileId) {
+    _uploadResultWatchdogs.remove('$sessionId/$fileId')?.cancel();
+  }
+
+  void _cancelSessionWatchdogs(String sessionId) {
+    final keys = _uploadResultWatchdogs.keys.where((key) => key.startsWith('$sessionId/')).toList();
+    for (final key in keys) {
+      _uploadResultWatchdogs.remove(key)?.cancel();
+    }
+  }
+
+  /// 收到某文件 100% 的进度后，如果迟迟等不到 Rust 侧的「上传结果」事件，这里兜底收尾：
+  /// 这时文件其实已经完整落盘，不能把接收界面永远卡在「正在接收文件 / 取消」。
+  void _armUploadResultWatchdog(String sessionId, String fileId) {
+    final key = '$sessionId/$fileId';
+    if (_uploadResultWatchdogs.containsKey(key)) {
+      return;
+    }
+    _uploadResultWatchdogs[key] = Timer(const Duration(seconds: 8), () async {
+      _uploadResultWatchdogs.remove(key);
+      final session = server.getStateOrNull()?.session;
+      if (session == null || session.sessionId != sessionId || session.status != SessionStatus.sending) {
+        return;
+      }
+      final file = session.files[fileId];
+      if (file == null || file.desiredName == null) {
+        return;
+      }
+      final status = server.ref.read(fileTransferProvider).getStatus(sessionId: sessionId, fileId: fileId);
+      if (status != FileStatus.sending) {
+        return;
+      }
+      _logger.warning('No upload result for file $fileId after reaching 100%; finalizing locally');
+      String? path;
+      final dest = session.destinationDirectory.replaceAll('\\', '/');
+      if (!dest.startsWith('content://')) {
+        final candidate = '$dest/${file.desiredName!}';
+        try {
+          if (await File(candidate).exists()) {
+            path = candidate;
+          }
+        } catch (e) {
+          _logger.fine('Could not check received file at $candidate', e);
+        }
+      }
+      await onFileUploadResult(
+        HttpServerFileUploadResultEvent(
+          sessionId: sessionId,
+          fileId: fileId,
+          path: path,
+          savedToGallery: false,
+          error: null,
+        ),
+      );
+    });
+  }
 
   /// A device registered itself on this server.
   Future<void> onRegister(HttpServerRegisterEvent event) async {
@@ -190,16 +248,7 @@ class ReceiveController {
     }
 
     if (quickSave) {
-      // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
-      // ignore: use_build_context_synchronously, unawaited_futures
-      Routerino.context.pushImmediately(
-        () => ProgressPage(
-          showAppBar: false,
-          closeSessionOnClose: true,
-          sessionId: sessionId,
-        ),
-      );
-
+      // 静默接收：不再弹出全屏「正在接收文件」进度页，传输进度只在会话里显示。
       // accept all files
       await acceptFileRequest({
         for (final f in files.values) f.id: f.fileName,
@@ -257,19 +306,15 @@ class ReceiveController {
 
           final selectedFiles = ref.read(selectedReceivingFilesProvider);
 
-          // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
-          unawaited(
-            Routerino.context.pushAndRemoveUntilImmediately(
-              removeUntil: LsReceivePage,
-              builder: () => ProgressPage(
-                showAppBar: false,
-                closeSessionOnClose: true,
-                sessionId: sessionId,
-              ),
-            ),
-          );
-
           await ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
+
+          // 不再跳全屏进度页：收起请求卡片回到原页面，进度只在会话里显示
+          if (Routerino.navigatorKey.currentContext?.mounted ?? false) {
+            final navigator = Navigator.maybeOf(Routerino.context);
+            if (navigator != null && navigator.canPop()) {
+              navigator.pop();
+            }
+          }
         },
         onDecline: () {
           ref.notifier(serverProvider).declineFileRequest();
@@ -284,6 +329,42 @@ class ReceiveController {
 
     // ignore: use_build_context_synchronously, unawaited_futures
     Routerino.context.push(() => LsReceivePage(receiveProvider));
+  }
+
+  /// 写入 / 更新会话流里某台设备发来的文件消息（id 固定为 `in-file-<fileId>`）。
+  Future<void> _putIncomingChatMessage({
+    required String fingerprint,
+    required String alias,
+    required String? model,
+    required String fileId,
+    required String fileName,
+    required int fileSize,
+    required ChatMessageStatus status,
+    String? localPath,
+    bool markUnread = false,
+  }) async {
+    try {
+      await ChatStore.instance.load();
+      final id = 'in-file-$fileId';
+      final existing = ChatStore.instance.messageById(fingerprint, id);
+      ChatStore.instance.ensurePeer(fingerprint, alias: alias, model: model);
+      ChatStore.instance.upsertMessage(
+        ChatMessage(
+          id: id,
+          peerFingerprint: fingerprint,
+          outgoing: false,
+          kind: ChatMessageKind.file,
+          fileName: fileName,
+          fileSize: fileSize,
+          localPath: localPath,
+          time: existing?.time ?? DateTime.now(),
+          status: status,
+        ),
+        markUnread: markUnread,
+      );
+    } catch (e, st) {
+      _logger.warning('Failed to update incoming chat message for $fileId', e, st);
+    }
   }
 
   /// An accepted file started being uploaded.
@@ -310,6 +391,20 @@ class ReceiveController {
 
     // begin of actual file transfer
     server.ref.notifier(fileTransferProvider).setStatus(sessionId: event.sessionId, fileId: fileId, status: FileStatus.sending);
+    // 会话里先放一条「正在接收」的文件消息：进度条在会话页实时刷新，传完原地变已完成
+    final uploadSender = receiveState.sender;
+    if (uploadSender.fingerprint.isNotEmpty) {
+      unawaited(_putIncomingChatMessage(
+        fingerprint: uploadSender.fingerprint,
+        alias: receiveState.senderAlias,
+        model: uploadSender.deviceModel,
+        fileId: fileId,
+        fileName: receivingFile.desiredName ?? receivingFile.file.fileName,
+        fileSize: receivingFile.file.size,
+        status: ChatMessageStatus.sending,
+        markUnread: true,
+      ));
+    }
     if (receiveState.startTime == null || receiveState.status != SessionStatus.sending) {
       server.setState(
         (oldState) => oldState?.copyWith(
@@ -336,6 +431,11 @@ class ReceiveController {
           fileId: event.fileId,
           progress: event.progress,
         );
+
+    // 进度接近 / 到达 100% 即开始兜底计时（浮点累加可能只到 0.999…）
+    if (event.progress >= 0.999) {
+      _armUploadResultWatchdog(event.sessionId, event.fileId);
+    }
 
     _updateForegroundServiceProgress(receiveState);
   }
@@ -372,6 +472,7 @@ class ReceiveController {
 
   /// A file has been received completely (or failed) by the server isolate.
   Future<void> onFileUploadResult(HttpServerFileUploadResultEvent event) async {
+    _cancelWatchdog(event.sessionId, event.fileId);
     final receiveState = server.getStateOrNull()?.session;
     const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
     if (receiveState == null || receiveState.sessionId != event.sessionId || !allowedStates.contains(receiveState.status)) {
@@ -402,44 +503,41 @@ class ReceiveController {
         ),
       );
 
-      // Track it in history
-      await server.ref
-          .redux(receiveHistoryProvider)
-          .dispatchAsync(
-            AddHistoryEntryAction(
-              entryId: fileId,
-              fileName: receivingFile.desiredName!,
-              fileType: fileType,
-              path: filePath,
-              savedToGallery: event.savedToGallery,
-              isMessage: false,
-              fileSize: receivingFile.file.size,
-              senderAlias: receiveState.senderAlias,
-              timestamp: DateTime.now().toUtc(),
-            ),
-          );
+      // 记录历史 / 写进会话流：即使这里出错（磁盘、序列化等）也不能拦住下面的
+      // 「会话结束 → 界面收尾」，否则接收界面会停在「正在接收文件」。
+      try {
+        // Track it in history
+        await server.ref
+            .redux(receiveHistoryProvider)
+            .dispatchAsync(
+              AddHistoryEntryAction(
+                entryId: fileId,
+                fileName: receivingFile.desiredName!,
+                fileType: fileType,
+                path: filePath,
+                savedToGallery: event.savedToGallery,
+                isMessage: false,
+                fileSize: receivingFile.file.size,
+                senderAlias: receiveState.senderAlias,
+                timestamp: DateTime.now().toUtc(),
+              ),
+            );
+      } catch (e, st) {
+        _logger.warning('Failed to add receive history entry for $fileId', e, st);
+      }
 
-      // LanShare：收到的文件也进会话流，形成「谁发了什么」的完整记录
+      // LanShare：收到的文件也进会话流（原地把「正在接收」占位消息更新为已完成）
       final senderFingerprint = receiveState.sender.fingerprint;
       if (senderFingerprint.isNotEmpty) {
-        await ChatStore.instance.load();
-        ChatStore.instance.ensurePeer(
-          senderFingerprint,
+        await _putIncomingChatMessage(
+          fingerprint: senderFingerprint,
           alias: receiveState.senderAlias,
           model: receiveState.sender.deviceModel,
-        );
-        ChatStore.instance.addMessage(
-          ChatMessage(
-            id: 'in-file-$fileId',
-            peerFingerprint: senderFingerprint,
-            outgoing: false,
-            kind: ChatMessageKind.file,
-            fileName: receivingFile.desiredName!,
-            fileSize: receivingFile.file.size,
-            localPath: filePath,
-            time: DateTime.now(),
-            status: ChatMessageStatus.done,
-          ),
+          fileId: fileId,
+          fileName: receivingFile.desiredName!,
+          fileSize: receivingFile.file.size,
+          localPath: filePath,
+          status: ChatMessageStatus.done,
           markUnread: true,
         );
       }
@@ -455,6 +553,18 @@ class ReceiveController {
           ),
         ),
       );
+      final failedSender = receiveState.sender.fingerprint;
+      if (failedSender.isNotEmpty) {
+        unawaited(_putIncomingChatMessage(
+          fingerprint: failedSender,
+          alias: receiveState.senderAlias,
+          model: receiveState.sender.deviceModel,
+          fileId: fileId,
+          fileName: receivingFile.desiredName!,
+          fileSize: receivingFile.file.size,
+          status: ChatMessageStatus.failed,
+        ));
+      }
     }
 
     server.ref
@@ -500,23 +610,10 @@ class ReceiveController {
       }
       if (quickSave) {
         // close the session **after** the response has been sent
+        // 不跳页、不弹「打开文件」：收到的文件已经在会话里显示，点气泡即可打开
         Future.delayed(Duration.zero, () {
           closeSession();
           _logger.info('Closing session');
-
-          // ignore: use_build_context_synchronously, discarded_futures
-          Routerino.context.pushRootImmediately(() => const HomePage(initialTab: HomeTab.receive, appStart: false));
-
-          // open the dialog to open file instantly
-          if (filePath != null && filePath.isNotEmpty) {
-            // ignore: discarded_futures
-            OpenFileDialog.open(
-              Routerino.context, // ignore: use_build_context_synchronously
-              filePath: filePath,
-              fileType: fileType,
-              openGallery: event.savedToGallery,
-            );
-          }
         });
       }
       _logger.info('Received all files.');
@@ -760,6 +857,7 @@ class ReceiveController {
 
     TransferNotification.stop(sessionId);
 
+    _cancelSessionWatchdogs(sessionId);
     server.setState(
       (oldState) => oldState?.copyWith(
         session: null,

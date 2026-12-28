@@ -20,3 +20,12 @@ opt-level = 2
 
 [profile.dev.package.num-bigint-dig]
 opt-level = 2
+
+# LanShare: release 包瘦身 —— release 默认保留符号表/调试符号，这里剥掉。
+# 不开 LTO / codegen-units=1：构建机只有 2 核 4G，fat LTO 会因内存不足卡死，
+# 剥符号 + 收紧选项已能拿到主要收益，构建速度保持可用。
+[profile.release]
+strip = "symbols"
+opt-level = 3
+debug = false
+rpath = false
