@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.1**：`LanSend_1.7.1_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1) 的 Assets 中）
-- **安卓 1.7.4**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1)）
-  - `LanShare-1.7.4-arm64-v8a.apk` — 47.1 MB，绝大多数手机
-  - `LanShare-1.7.4-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
-  - `LanShare-1.7.4-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
+- **Windows 1.7.2**：`LanSend_1.7.2_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.2) 的 Assets 中）
+- **安卓 1.7.5**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.2)）
+  - `LanShare-1.7.5-arm64-v8a.apk` — 47.1 MB，绝大多数手机
+  - `LanShare-1.7.5-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
+  - `LanShare-1.7.5-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.1 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1) 中；Release 标签对应桌面端版本，Android 资产版本为 1.7.4。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.2 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.2) 中；Release 标签对应桌面端版本，Android 资产版本为 1.7.5。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,12 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 稳定性修复（桌面端 1.7.1 / 安卓端 1.7.4）
+## 当前版本修复（桌面端 1.7.2 / 安卓端 1.7.5）
+
+- **修复电脑连续发文件到 Android 时旧气泡被覆盖**：LocalSend 的 fileId 只在单个会话内唯一，桌面每条消息都会重新从 `1` 开始编号。Android 来件气泡 ID 改为同时包含 `sessionId` 与 `fileId`，同一文件的“接收中 → 已完成/失败”仍原地更新，但下一轮文件的 `1` 不会再替换上一轮。接收历史 entry ID 也改为 `sessionId/fileId`。
+- **修复电脑向 Android 发文字被误报为“不是 LanSend 客户端，已按 txt 文件发送”**：Android LanShare 通过标准 LocalSend 单文件 `preview` 自动识别并内联显示为原生文字气泡，桌面继续走该兼容通道并移除了误导性提示。超过内联限制的长文本仍按普通 `.txt` 文件传输。
+
+## 第一轮稳定性修复（桌面端 1.7.1 / 安卓端 1.7.4）
 
 - **桌面端真正启用双向 TLS 与证书指纹固定**：服务端校验客户端自签证书，HTTP 层把证书指纹绑定到设备身份；出站请求固定对端指纹，收藏信任不再能靠自报指纹冒充。协议版本统一为 `2.2`，校验失败返回 `422`，忙碌返回 `409`。
 - **修复“对方手动接收必超时”**：等待确认改用最长 5 分钟的专用请求，不再受 5 秒连接探测超时影响。

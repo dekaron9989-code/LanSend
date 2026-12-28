@@ -277,13 +277,11 @@ export default function App() {
       if (!dev) return;
       const target = devicesRef.current.find((d) => d.id === dev);
       try {
-        const m = await withPin(dev, target?.alias ?? dev, (pin, existingId) =>
+        await withPin(dev, target?.alias ?? dev, (pin, existingId) =>
           api.sendText(dev, text, pin, existingId)
         );
-        // 对方是标准 LocalSend / 闪电藤这类客户端时，后端会把文字打包成 txt 走标准上传
-        if (m && m.kind === "text" && m.files.length > 0) {
-          notify("对方不是 LanSend 客户端，文字已按 txt 文件发送", "info");
-        }
+        // Android LanShare / 标准 LocalSend 通过单文件 preview 收到并内联显示为文字；
+        // 这是协议内的正常文本传输路径，不再误报“对方不是客户端/按 txt 文件发送”。
       } catch (e) {
         notify(String(e), "err");
       }

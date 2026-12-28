@@ -3,8 +3,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 /// Runtime build metadata shared by the help/about card, settings footer and
 /// diagnostic report. Defaults are only used if the platform channel fails.
 class AppBuildInfo {
-  static String version = '1.7.4';
-  static String buildNumber = '15';
+  static String version = '1.7.5';
+  static String buildNumber = '16';
 
   static Future<void> load() async {
     try {

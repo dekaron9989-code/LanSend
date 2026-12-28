@@ -354,16 +354,18 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     showLsToast(context, '已复制');
   }
 
-  /// 收到的文件消息（id = `in-file-<fileId>`）此刻是否正在接收，以及实时进度 0..1
+  /// 收到的文件消息此刻是否正在接收，以及实时进度 0..1。
   (bool, double) _liveIncoming(ChatMessage m, FileTransferNotifier transfers, ServerState? serverState) {
     if (m.outgoing || m.kind != ChatMessageKind.file || m.status != ChatMessageStatus.sending) {
       return (false, 0);
     }
-    const prefix = 'in-file-';
-    if (!m.id.startsWith(prefix)) return (false, 0);
-    final fileId = m.id.substring(prefix.length);
+    final parsed = parseIncomingFileMessageId(m.id);
+    if (parsed == null) return (false, 0);
+    final messageSessionId = parsed.$1;
+    final fileId = parsed.$2;
     final session = serverState?.session;
     if (session == null || !session.files.containsKey(fileId)) return (false, 0);
+    if (messageSessionId != null && messageSessionId != session.sessionId) return (false, 0);
     final progress = transfers.getProgress(sessionId: session.sessionId, fileId: fileId);
     return (true, progress.clamp(0.0, 1.0));
   }

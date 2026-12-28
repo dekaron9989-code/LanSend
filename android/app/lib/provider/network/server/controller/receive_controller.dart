@@ -270,11 +270,13 @@ class ReceiveController {
     Routerino.context.push(() => LsReceivePage(receiveProvider));
   }
 
-  /// 写入 / 更新会话流里某台设备发来的文件消息（id 固定为 `in-file-<fileId>`）。
+  /// 写入 / 更新会话流里某台设备发来的文件消息。
+  /// fileId 只在单个 session 内唯一，必须连同 sessionId 一起作为气泡 id。
   Future<void> _putIncomingChatMessage({
     required String fingerprint,
     required String alias,
     required String? model,
+    required String sessionId,
     required String fileId,
     required String fileName,
     required int fileSize,
@@ -284,8 +286,13 @@ class ReceiveController {
   }) async {
     try {
       await ChatStore.instance.load();
-      final id = 'in-file-$fileId';
+      final id = incomingFileMessageId(sessionId, fileId);
       final existing = ChatStore.instance.messageById(fingerprint, id);
+      // A late "sending" notification must never downgrade a completed/failed
+      // bubble because the result callback finished first.
+      if (existing != null && existing.status != ChatMessageStatus.sending && status == ChatMessageStatus.sending) {
+        return;
+      }
       ChatStore.instance.ensurePeer(fingerprint, alias: alias, model: model);
       ChatStore.instance.upsertMessage(
         ChatMessage(
@@ -337,6 +344,7 @@ class ReceiveController {
         fingerprint: uploadSender.fingerprint,
         alias: receiveState.senderAlias,
         model: uploadSender.deviceModel,
+        sessionId: event.sessionId,
         fileId: fileId,
         fileName: receivingFile.desiredName ?? receivingFile.file.fileName,
         fileSize: receivingFile.file.size,
@@ -444,7 +452,7 @@ class ReceiveController {
             .redux(receiveHistoryProvider)
             .dispatchAsync(
               AddHistoryEntryAction(
-                entryId: fileId,
+                entryId: '${event.sessionId}/$fileId',
                 fileName: receivingFile.desiredName!,
                 fileType: fileType,
                 path: filePath,
@@ -466,6 +474,7 @@ class ReceiveController {
           fingerprint: senderFingerprint,
           alias: receiveState.senderAlias,
           model: receiveState.sender.deviceModel,
+          sessionId: event.sessionId,
           fileId: fileId,
           fileName: receivingFile.desiredName!,
           fileSize: receivingFile.file.size,
@@ -492,6 +501,7 @@ class ReceiveController {
           fingerprint: failedSender,
           alias: receiveState.senderAlias,
           model: receiveState.sender.deviceModel,
+          sessionId: event.sessionId,
           fileId: fileId,
           fileName: receivingFile.desiredName!,
           fileSize: receivingFile.file.size,
