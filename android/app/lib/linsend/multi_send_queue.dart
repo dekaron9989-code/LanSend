@@ -17,6 +17,7 @@ class MultiSendTask {
   final String? _aliasOverride;
   final int? _fileCountOverride;
   final int? _totalBytesOverride;
+  final List<String>? _fileNamesOverride;
   MultiSendStatus status = MultiSendStatus.waiting;
   String? error;
   String? sessionId;
@@ -24,13 +25,15 @@ class MultiSendTask {
   MultiSendTask({required this.id, required Device this.target, required this.files, required this.createdAt})
       : _aliasOverride = null,
         _fileCountOverride = null,
-        _totalBytesOverride = null;
+        _totalBytesOverride = null,
+        _fileNamesOverride = null;
 
   MultiSendTask.history({
     required this.id,
     required String alias,
     required int fileCount,
     required int totalBytes,
+    List<String> fileNames = const [],
     required this.createdAt,
     required this.status,
     this.error,
@@ -39,7 +42,8 @@ class MultiSendTask {
         files = const [],
         _aliasOverride = alias,
         _fileCountOverride = fileCount,
-        _totalBytesOverride = totalBytes;
+        _totalBytesOverride = totalBytes,
+        _fileNamesOverride = fileNames;
 
   bool get isHistory => target == null;
 
@@ -49,11 +53,14 @@ class MultiSendTask {
 
   int get totalBytes => _totalBytesOverride ?? files.fold(0, (sum, f) => sum + f.size);
 
+  List<String> get fileNames => _fileNamesOverride ?? files.map((f) => f.name).toList(growable: false);
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'alias': targetAlias,
         'fileCount': fileCount,
         'totalBytes': totalBytes,
+        'fileNames': fileNames.take(12).toList(growable: false),
         'createdAt': createdAt.millisecondsSinceEpoch,
         'status': status.name,
         'error': error,
@@ -116,6 +123,7 @@ class MultiSendQueue extends ChangeNotifier {
             alias: item['alias'] as String? ?? '未知设备',
             fileCount: (item['fileCount'] as num?)?.toInt() ?? 0,
             totalBytes: (item['totalBytes'] as num?)?.toInt() ?? 0,
+            fileNames: (item['fileNames'] as List? ?? const []).whereType<String>().toList(growable: false),
             createdAt: DateTime.fromMillisecondsSinceEpoch((item['createdAt'] as num?)?.toInt() ?? 0),
             status: status,
             error: error,

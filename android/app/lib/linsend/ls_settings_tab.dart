@@ -20,6 +20,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -50,6 +51,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
     final settings = context.ref.watch(settingsProvider);
     final currentSkin = context.ref.watch(lsSkinProvider);
     final fxMotion = context.ref.watch(lsFxProvider);
+    final favorites = context.ref.watch(favoritesProvider);
     if (!_aliasInited) {
       _alias.text = settings.alias;
       _aliasInited = true;
@@ -453,6 +455,69 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
               child: Column(
                 children: [
+                  LsSwitchRow(
+                    title: lsT(context, '自动接收所有设备', 'Auto-accept all devices'),
+                    subtitle: lsT(context, '打开后对方发起文件请求会直接保存，不再逐次确认；仅建议在可信局域网临时使用', 'Incoming file requests are saved without confirmation. Use only temporarily on a trusted LAN.'),
+                    icon: Icons.download_for_offline_outlined,
+                    value: settings.quickSave,
+                    onChanged: (v) async {
+                      await context.ref.notifier(settingsProvider).setQuickSave(v);
+                      if (!mounted) return;
+                      showLsToast(context, v ? lsT(context, '已开启自动接收（全部设备）', 'Auto-accept enabled for all devices') : lsT(context, '已关闭自动接收', 'Auto-accept disabled'));
+                    },
+                  ),
+                  LsSwitchRow(
+                    title: lsT(context, '自动接收收藏设备', 'Auto-accept favorite devices'),
+                    subtitle: lsT(context, '只对已添加指纹的收藏设备跳过确认；陌生设备仍需手动接受', 'Skip confirmation only for fingerprinted favorite devices; unknown devices still require approval.'),
+                    icon: Icons.verified_user_outlined,
+                    value: settings.quickSaveFromFavorites,
+                    onChanged: (v) async {
+                      await context.ref.notifier(settingsProvider).setQuickSaveFromFavorites(v);
+                      if (!mounted) return;
+                      showLsToast(context, v ? lsT(context, '已开启收藏设备自动接收', 'Auto-accept enabled for favorite devices') : lsT(context, '已关闭收藏设备自动接收', 'Favorite auto-accept disabled'));
+                    },
+                  ),
+                  if (favorites.isNotEmpty) ...[
+                    Divider(height: 18, color: ls.line),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 4),
+                      child: Row(
+                        children: [
+                          Icon(Icons.verified_user_rounded, size: 16, color: ls.accent),
+                          const SizedBox(width: 6),
+                          Text(lsT(context, '可信设备 · ${favorites.length}', 'Trusted devices · ${favorites.length}'), style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                    for (final favorite in favorites)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            CircleAvatar(radius: 16, backgroundColor: ls.accentSoft, child: Text(favorite.alias.isNotEmpty ? favorite.alias.substring(0, 1) : '?', style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w800))),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(favorite.alias, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
+                                  Text('${favorite.ip}:${favorite.port} · ${favorite.fingerprint.length > 8 ? favorite.fingerprint.substring(0, 8) : favorite.fingerprint}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.textDim, fontSize: 10.5, fontFamily: 'monospace')),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: lsT(context, '移出可信设备', 'Remove trusted device'),
+                              icon: Icon(Icons.link_off_rounded, size: 18, color: ls.textDim),
+                              onPressed: () async {
+                                await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: favorite.fingerprint));
+                                if (context.mounted) showLsToast(context, lsT(context, '已移出可信设备', 'Removed from trusted devices'));
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    Divider(height: 12, color: ls.line),
+                  ],
                   LsSwitchRow(
                     title: '文件校验（SHA-256）',
                     subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',

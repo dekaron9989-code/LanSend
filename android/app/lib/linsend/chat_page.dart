@@ -14,9 +14,11 @@ import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/last_devices.provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
@@ -211,6 +213,38 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
+  }
+
+  Future<void> _toggleTrusted() async {
+    final favorites = context.ref.read(favoritesProvider);
+    final existing = favorites.where((f) => f.fingerprint == _peer.fingerprint).firstOrNull;
+    if (existing != null) {
+      await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: existing.fingerprint));
+      if (mounted) showLsToast(context, lsT(context, '已移出可信设备', 'Removed from trusted devices'));
+      return;
+    }
+    final live = _live;
+    if (live == null || live.fingerprint.isEmpty) {
+      if (mounted) showLsToast(context, lsT(context, '设备当前不在线，无法确认身份', 'Device is offline; identity cannot be confirmed'), error: true);
+      return;
+    }
+    final channel = live.channels.whereType<HttpChannel>().firstOrNull;
+    final host = channel?.host ?? live.ip ?? '';
+    if (host.isEmpty) {
+      if (mounted) showLsToast(context, lsT(context, '缺少设备地址，无法收藏', 'Device address unavailable'), error: true);
+      return;
+    }
+    await context.ref.redux(favoritesProvider).dispatchAsync(
+          AddFavoriteAction(
+            FavoriteDevice.fromValues(
+              fingerprint: _peer.fingerprint,
+              ip: host,
+              port: live.port,
+              alias: _peer.alias,
+            ),
+          ),
+        );
+    if (mounted) showLsToast(context, lsT(context, '已信任此设备，可按收藏规则自动接收', 'Device trusted for favorite auto-accept rules'));
   }
 
   Future<void> _deleteSelected() async {
@@ -561,6 +595,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
         final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0).toDouble();
         final headerHeight = 64.0 + (textScale - 1.0) * 24.0;
         final personal = LsPersonalizationScope.of(context);
+        final trusted = context.ref.watch(favoritesProvider).any((f) => f.fingerprint == _peer.fingerprint);
         final wallpaper = personal.wallpaperPath == null ? null : File(personal.wallpaperPath!);
         final hasWallpaper = wallpaper != null && wallpaper.existsSync();
         final Widget scaffold = Scaffold(
@@ -574,6 +609,9 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
               ls: ls,
               onSearch: _startSearch,
               onSelect: _startSelecting,
+              trusted: trusted,
+              canTrust: _online,
+              onTrust: _toggleTrusted,
               onClear: () async {
                 final yes = await _confirmClear(context, ls);
                 if (yes == true) {
@@ -990,6 +1028,9 @@ class _Header extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onSelect;
   final VoidCallback onClear;
+  final bool trusted;
+  final bool canTrust;
+  final VoidCallback onTrust;
 
   const _Header({
     required this.peer,
@@ -999,6 +1040,9 @@ class _Header extends StatelessWidget {
     required this.onSearch,
     required this.onSelect,
     required this.onClear,
+    required this.trusted,
+    required this.canTrust,
+    required this.onTrust,
   });
 
   @override
@@ -1080,6 +1124,7 @@ class _Header extends StatelessWidget {
             onSelected: (v) {
               if (v == 'search') onSearch();
               if (v == 'select') onSelect();
+              if (v == 'trust') onTrust();
               if (v == 'clear') onClear();
             },
             itemBuilder: (_) => [
@@ -1097,6 +1142,18 @@ class _Header extends StatelessWidget {
                   Icon(Icons.checklist_rounded, size: 18, color: ls.textDim),
                   const SizedBox(width: 10),
                   Text(lsT(context, '多选消息', 'Select messages'), style: TextStyle(color: ls.text, fontSize: 13.5)),
+                ]),
+              ),
+              PopupMenuItem(
+                value: 'trust',
+                enabled: trusted || canTrust,
+                child: Row(children: [
+                  Icon(trusted ? Icons.verified_user_rounded : Icons.add_moderator_outlined, size: 18, color: trusted ? ls.accent : ls.textDim),
+                  const SizedBox(width: 10),
+                  Text(
+                    trusted ? lsT(context, '移出可信设备', 'Remove trusted device') : lsT(context, '信任此设备', 'Trust this device'),
+                    style: TextStyle(color: trusted || canTrust ? ls.text : ls.textDim, fontSize: 13.5),
+                  ),
                 ]),
               ),
               const PopupMenuDivider(height: 8),

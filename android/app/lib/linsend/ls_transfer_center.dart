@@ -326,9 +326,10 @@ class TaskCenterPage extends StatelessWidget {
             }
             return ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-              itemCount: tasks.length,
+              itemCount: tasks.length + 1,
               itemBuilder: (context, index) {
-                final task = tasks[index];
+                if (index == 0) return _taskSummary(context, ls, tasks);
+                final task = tasks[index - 1];
                 final progress = _progressOf(task, sessions, transfers);
                 final status = _statusOf(context, task, progress, ls);
                 final canCancel = task.status == MultiSendStatus.waiting || task.status == MultiSendStatus.sending;
@@ -359,6 +360,24 @@ class TaskCenterPage extends StatelessWidget {
                             TextButton(onPressed: () => MultiSendQueue.instance.retry(task.id), child: Text(lsT(context, '重试', 'Retry'), style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
                         ],
                       ),
+                      if (task.fileNames.isNotEmpty) ...[
+                        const SizedBox(height: 7),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.attach_file_rounded, size: 14, color: ls.textDim),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                '${task.fileNames.take(3).join(' · ')}${task.fileCount > 3 ? lsT(context, ' 等 ${task.fileCount} 个文件', ' +${task.fileCount - 3} more') : ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.35),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       if (task.status == MultiSendStatus.sending)
                         Padding(
@@ -404,6 +423,40 @@ class TaskCenterPage extends StatelessWidget {
     }
     if (total == 0) return 0;
     return (done / total).clamp(0.0, 1.0);
+  }
+
+  static Widget _taskSummary(BuildContext context, LsColor ls, List<MultiSendTask> tasks) {
+    int count(MultiSendStatus s) => tasks.where((t) => t.status == s).length;
+    final active = count(MultiSendStatus.waiting) + count(MultiSendStatus.sending);
+    final done = count(MultiSendStatus.done);
+    final failed = count(MultiSendStatus.failed) + count(MultiSendStatus.interrupted);
+    final canceled = count(MultiSendStatus.canceled);
+    Widget metric(String value, String label, Color color) => Expanded(
+          child: Column(
+            children: [
+              Text(value, style: TextStyle(color: color, fontSize: 17, fontWeight: FontWeight.w800, height: 1.1)),
+              const SizedBox(height: 3),
+              Text(label, style: TextStyle(color: ls.textDim, fontSize: 10.5)),
+            ],
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: ls.surfaceAlt,
+        borderRadius: BorderRadius.circular(ls.isPixel ? 4 : 15),
+        border: Border.all(color: ls.line),
+      ),
+      child: Row(
+        children: [
+          metric('$active', lsT(context, '进行中', 'Active'), ls.accent),
+          metric('$done', lsT(context, '已送达', 'Delivered'), ls.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D)),
+          metric('$failed', lsT(context, '失败/中断', 'Failed / interrupted'), ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
+          if (canceled > 0) metric('$canceled', lsT(context, '已取消', 'Canceled'), ls.textDim),
+        ],
+      ),
+    );
   }
 
   static (String, Color) _statusOf(BuildContext context, MultiSendTask task, double progress, LsColor ls) {
