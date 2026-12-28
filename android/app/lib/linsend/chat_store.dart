@@ -28,6 +28,9 @@ class ChatMessage {
 
   /// 接收方落盘路径 / 发送方本地路径
   final String? localPath;
+  /// Optional local id of the message quoted by this text message. The wire
+  /// payload stays plain UTF-8 text, so older peers simply show the text.
+  final String? replyToId;
 
   final DateTime time;
   ChatMessageStatus status;
@@ -41,6 +44,7 @@ class ChatMessage {
     this.fileName,
     this.fileSize = 0,
     this.localPath,
+    this.replyToId,
     required this.time,
     this.status = ChatMessageStatus.done,
   });
@@ -54,6 +58,7 @@ class ChatMessage {
         'n': fileName,
         's': fileSize,
         'l': localPath,
+        if (replyToId != null) 'r': replyToId,
         'ts': time.millisecondsSinceEpoch,
         'st': status.name,
       };
@@ -67,6 +72,7 @@ class ChatMessage {
         fileName: j['n'] as String?,
         fileSize: (j['s'] as num?)?.toInt() ?? 0,
         localPath: j['l'] as String?,
+        replyToId: j['r'] as String?,
         time: DateTime.fromMillisecondsSinceEpoch((j['ts'] as num).toInt()),
         status: ChatMessageStatus.values.firstWhere((e) => e.name == j['st'], orElse: () => ChatMessageStatus.done),
       );

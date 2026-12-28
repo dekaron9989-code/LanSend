@@ -67,6 +67,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   DateTime _lastToggleAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _showCompletion = false;
   Timer? _completionTimer;
+  ChatMessage? _replyingTo;
 
   String get _fp => _peer.fingerprint;
 
@@ -322,6 +323,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     final now = DateTime.now();
     final name = 'LanShare-消息-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}.txt';
     final bytes = utf8.encode(text);
+    final quoted = _replyingTo;
+    _replyingTo = null;
     final bubble = ChatMessage(
       id: '${now.microsecondsSinceEpoch}',
       peerFingerprint: _fp,
@@ -332,6 +335,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       fileSize: bytes.length,
       time: now,
       status: ChatMessageStatus.sending,
+      replyToId: quoted?.id,
     );
     ChatStore.instance.addMessage(bubble);
     _afterAdd();
@@ -794,9 +798,13 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                 builder: (_) {
                                   final live = _liveIncoming(m, transfers, serverState);
                                   final outgoing = _liveOutgoing(m, sendSessions, transfers, messages);
+                                  final quoted = m.replyToId == null ? null : messages.where((item) => item.id == m.replyToId).firstOrNull;
                                   return _Bubble(
                                     message: m,
                                     ls: ls,
+                                    replyPreview: quoted == null ? null : (quoted.kind == ChatMessageKind.text ? quoted.text : quoted.fileName),
+                                    replyIsMine: quoted?.outgoing,
+                                    onReply: _selecting ? null : () => setState(() => _replyingTo = m),
                                     selecting: _selecting,
                                     selected: _selected.contains(m.id),
                                     onToggleSelect: () => _toggleSelected(m.id),
@@ -823,6 +831,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                   ls: ls,
                   onSend: _sendText,
                   onAttach: _sendFiles,
+                  replyingTo: _replyingTo,
+                  onCancelReply: () => setState(() => _replyingTo = null),
                 ),
             ],
           ),
@@ -1297,6 +1307,9 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onToggleSelect;
   final bool selecting;
   final bool selected;
+  final String? replyPreview;
+  final bool? replyIsMine;
+  final VoidCallback? onReply;
 
   /// 来件正在接收中，以及实时进度 0..1
   final bool incomingActive;
@@ -1313,6 +1326,9 @@ class _Bubble extends StatelessWidget {
     required this.onToggleSelect,
     this.selecting = false,
     this.selected = false,
+    this.replyPreview,
+    this.replyIsMine,
+    this.onReply,
     this.incomingActive = false,
     this.incomingProgress = 0,
     this.outgoingActive = false,
@@ -1415,14 +1431,41 @@ class _Bubble extends StatelessWidget {
     final content = message.kind == ChatMessageKind.text
         ? GestureDetector(
             onLongPress: onCopy,
-            child: Text(
-              message.text ?? '',
-              style: TextStyle(
-                color: out ? outFg : ls.text,
-                fontSize: ls.isPixel ? 13.5 : 14.5,
-                height: 1.45,
-                fontFamily: ls.isPixel ? kLsPixelFont : null,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (replyPreview != null)
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 240),
+                    margin: const EdgeInsets.only(bottom: 7),
+                    padding: const EdgeInsets.fromLTRB(8, 5, 9, 5),
+                    decoration: BoxDecoration(
+                      color: (out ? outFg : ls.accent).withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(ls.isPixel ? 2 : 8),
+                      border: Border(left: BorderSide(color: out ? outFg : ls.accent, width: 2.5)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          replyIsMine == true ? lsT(context, '引用我的消息', 'Quoted from you') : lsT(context, '引用对方的消息', 'Quoted from peer'),
+                          style: TextStyle(color: out ? outFg : ls.accent, fontSize: 10, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(replyPreview!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: out ? outFg.withValues(alpha: 0.9) : ls.textDim, fontSize: 11.5, height: 1.3)),
+                      ],
+                    ),
+                  ),
+                Text(
+                  message.text ?? '',
+                  style: TextStyle(
+                    color: out ? outFg : ls.text,
+                    fontSize: ls.isPixel ? 13.5 : 14.5,
+                    height: 1.45,
+                    fontFamily: ls.isPixel ? kLsPixelFont : null,
+                  ),
+                ),
+              ],
             ),
           )
         : GestureDetector(
@@ -1606,6 +1649,10 @@ class _Bubble extends StatelessWidget {
                     fontFamily: ls.isNeon ? 'monospace' : null,
                   ),
                 ),
+                if (onReply != null && message.status == ChatMessageStatus.done) ...[
+                  const SizedBox(width: 6),
+                  _MetaAction(label: lsT(context, '回复', 'Reply'), icon: Icons.reply_rounded, color: out ? outFg : ls.text, onTap: onReply!),
+                ],
                 if (out) ...[
                   const SizedBox(width: 5),
                   if (message.status == ChatMessageStatus.failed)
@@ -1845,6 +1892,8 @@ class _Composer extends StatelessWidget {
   final LsColor ls;
   final VoidCallback onSend;
   final VoidCallback onAttach;
+  final ChatMessage? replyingTo;
+  final VoidCallback onCancelReply;
 
   const _Composer({
     required this.controller,
@@ -1853,6 +1902,8 @@ class _Composer extends StatelessWidget {
     required this.ls,
     required this.onSend,
     required this.onAttach,
+    required this.replyingTo,
+    required this.onCancelReply,
   });
 
   @override
@@ -1971,7 +2022,7 @@ class _Composer extends StatelessWidget {
       sendFg = enabled ? Colors.white : ls.textDim;
     }
 
-    return Container(
+    final composer = Container(
       padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 8),
       color: ls.isFx ? Colors.transparent : ls.bg,
       child: Row(
@@ -2053,6 +2104,47 @@ class _Composer extends StatelessWidget {
           ),
         ],
       ),
+    );
+    final quoted = replyingTo;
+    if (quoted == null) return composer;
+    final quoteText = quoted.kind == ChatMessageKind.text ? (quoted.text ?? '').replaceAll('\n', ' ') : (quoted.fileName ?? lsT(context, '文件', 'File'));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          decoration: BoxDecoration(
+            color: ls.accentSoft.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 11),
+            border: Border(left: BorderSide(color: ls.accent, width: 2.5)),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.reply_rounded, size: 16, color: ls.accent),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      quoted.outgoing ? lsT(context, '回复我', 'Replying to yourself') : lsT(context, '回复对方', 'Replying to peer'),
+                      style: TextStyle(color: ls.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
+                    ),
+                    Text(quoteText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: lsT(context, '取消回复', 'Cancel reply'),
+                onPressed: onCancelReply,
+                icon: Icon(Icons.close_rounded, size: 17, color: ls.textDim),
+              ),
+            ],
+          ),
+        ),
+        composer,
+      ],
     );
   }
 }
