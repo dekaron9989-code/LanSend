@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-> Releases 展示的是最近一次已发布安装包；源码当前版本为桌面端 1.7.1 / 安卓端 1.7.4，修复内容见下方「稳定性修复」。需要直接使用修复版请从对应版本源码构建。
+- **Windows 1.7.1**：`LanSend_1.7.1_x64-setup.exe`（NSIS 安装包，[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1)）
+- **安卓 1.7.4**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4)）
+  - `LanShare-1.7.4-arm64-v8a.apk` — 47.1 MB，绝大多数手机
+  - `LanShare-1.7.4-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
+  - `LanShare-1.7.4-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
 
-- **Windows**：`LanSend_<版本>_x64-setup.exe`（NSIS 安装包）
-- **安卓 1.7.3**：按 CPU 架构分包，只装对应自己机型的那一个即可
-  - `LanShare-1.7.3-arm64-v8a.apk` — 44 MB，绝大多数手机
-  - `LanShare-1.7.3-armeabi-v7a.apk` — 37 MB，老 32 位设备
-  - `LanShare-1.7.3-x86_64.apk` — 47 MB，模拟器 / x86 平板
+安装包的 SHA-256 与修复说明写在对应 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
