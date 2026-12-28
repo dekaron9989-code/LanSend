@@ -404,12 +404,14 @@ class LsIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final double size;
   final bool busy;
+  final String semanticLabel;
 
   const LsIconButton({
     required this.icon,
     this.onPressed,
     this.size = 40,
     this.busy = false,
+    this.semanticLabel = '',
     super.key,
   });
 
@@ -451,10 +453,14 @@ class LsIconButton extends StatelessWidget {
       shadow = const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))];
     }
 
-    return GestureDetector(
-      onTap: onPressed,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: semanticLabel.isEmpty ? null : semanticLabel,
+      child: GestureDetector(
+        onTap: onPressed,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
@@ -470,6 +476,7 @@ class LsIconButton extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2, color: ls.accent),
               )
             : Icon(icon, size: size * 0.48, color: iconColor),
+        ),
       ),
     );
   }

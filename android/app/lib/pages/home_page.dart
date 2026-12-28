@@ -11,6 +11,8 @@ import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_receive_tab.dart';
 import 'package:localsend_app/linsend/ls_settings_tab.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_shortcuts.dart';
+import 'package:localsend_app/linsend/ls_transfer_center.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
@@ -19,6 +21,7 @@ import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_app/widget/tv_side_menu_focus.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+import 'package:routerino/routerino.dart';
 
 enum HomeTab {
   send(Icons.forum_rounded),
@@ -59,18 +62,49 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with Refena {
+class _HomePageState extends State<HomePage> with Refena, WidgetsBindingObserver {
   bool _dragAndDropIndicator = false;
+  double? _bottomBarHeight;
+  bool _consumingShortcut = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _consumeLaunchShortcut());
     ChatStore.instance.load();
 
     ensureRef((ref) async {
       ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(widget.initialTab));
       await postInit(context, ref, widget.appStart);
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _consumeLaunchShortcut();
+  }
+
+  Future<void> _consumeLaunchShortcut() async {
+    if (_consumingShortcut || !mounted) return;
+    _consumingShortcut = true;
+    try {
+      final action = await LsShortcuts.takeLaunchAction();
+      if (!mounted || action == null) return;
+      if (action == 'broadcast') {
+        context.push(() => const MultiSendPage());
+      } else if (action == 'receive') {
+        context.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.receive));
+      }
+    } finally {
+      _consumingShortcut = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -153,7 +187,9 @@ class _HomePageState extends State<HomePage> with Refena {
                       }).toList(),
                     ),
               page: LsBackdrop(
-                child: SafeArea(
+                child: LsBottomInset(
+                  height: _bottomBarHeight,
+                  child: SafeArea(
                 left: sizingInformation.isMobile,
                 bottom: false,
                 child: Stack(
@@ -185,6 +221,7 @@ class _HomePageState extends State<HomePage> with Refena {
                 ),
               ),
               ),
+              ),
             ),
             bottomNavigationBar: sizingInformation.isMobile
                 ? AnimatedBuilder(
@@ -193,6 +230,12 @@ class _HomePageState extends State<HomePage> with Refena {
                       index: vm.currentTab.index,
                       unread: ChatStore.instance.unreadCount,
                       onChange: (index) => vm.changeTab(HomeTab.values[index]),
+                      onHeightChanged: (height) {
+                        if (!mounted) return;
+                        if (_bottomBarHeight == null || (_bottomBarHeight! - height).abs() > 0.5) {
+                          setState(() => _bottomBarHeight = height);
+                        }
+                      },
                     ),
                   )
                 : null,

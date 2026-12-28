@@ -302,6 +302,21 @@ class ChatStore extends ChangeNotifier {
     save();
   }
 
+  /// Deletes only the selected messages of one conversation. Used by chat
+  /// multi-select; files already saved by the system are never touched.
+  int removeMessages(String fingerprint, Set<String> ids) {
+    final list = _messages[fingerprint];
+    if (list == null || ids.isEmpty) return 0;
+    final before = list.length;
+    list.removeWhere((m) => ids.contains(m.id));
+    final removed = before - list.length;
+    if (removed > 0) {
+      notifyListeners();
+      save();
+    }
+    return removed;
+  }
+
   Future<void> save() async {
     // addMessage() is synchronous and can run before the cold-start read has
     // finished (e.g. system share auto-send). Never overwrite chat.json with a

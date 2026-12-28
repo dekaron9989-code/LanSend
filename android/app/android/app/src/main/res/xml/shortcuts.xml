@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="broadcast"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_broadcast_short"
+        android:shortcutLongLabel="@string/shortcut_broadcast_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="lanshare://shortcut/broadcast"
+            android:targetPackage="com.lanshare.app"
+            android:targetClass="com.lanshare.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="receive"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_receive_short"
+        android:shortcutLongLabel="@string/shortcut_receive_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="lanshare://shortcut/receive"
+            android:targetPackage="com.lanshare.app"
+            android:targetClass="com.lanshare.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_bottom_bar.dart';
 import 'package:localsend_app/linsend/ls_diagnose_page.dart';
 import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
@@ -256,37 +257,61 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final scale = MediaQuery.textScalerOf(context).scale(1.0);
-                      final columns = scale >= 1.8
-                          ? 2
-                          : scale >= 1.3 || constraints.maxWidth < 360
-                              ? 3
-                              : 4;
-                      return GridView.count(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        padding: EdgeInsets.zero,
-                        crossAxisCount: columns,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        childAspectRatio: 0.86,
+                  for (final group in const [
+                    (title: '核心主题 · 经典渐变', hint: '稳定、清晰，适合日常长期使用', skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite]),
+                    (title: '质感主题 · 柔和材质', hint: '宣纸、雾面与深色高级质感', skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss]),
+                    (title: '实验主题 · 材质与动效', hint: '个性更强，低端机建议关闭主题动效', skins: [LsSkin.aurora, LsSkin.neon, LsSkin.pixel, LsSkin.holo]),
+                  ]) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, bottom: 7),
+                      child: Row(
                         children: [
-                          for (final skin in LsSkin.values)
-                            _SkinSwatch(
-                              skin: skin,
-                              selected: currentSkin == skin,
-                              ls: ls,
-                              onTap: () {
-                                context.ref.notifier(lsSkinProvider).set(skin);
-                                showLsToast(context, '已切换主题：${skin.label}');
-                              },
+                          Text(group.title, style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              group.hint,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: ls.textDim, fontSize: 10.5),
                             ),
+                          ),
                         ],
-                      );
-                    },
-                  ),
+                      ),
+                    ),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final scale = MediaQuery.textScalerOf(context).scale(1.0);
+                        final columns = scale >= 1.8
+                            ? 2
+                            : scale >= 1.3 || constraints.maxWidth < 360
+                                ? 3
+                                : 4;
+                        return GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: EdgeInsets.zero,
+                          crossAxisCount: columns,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: scale >= 1.8 ? 0.95 : scale >= 1.3 ? 0.85 : 0.8,
+                          children: [
+                            for (final skin in group.skins)
+                              _SkinSwatch(
+                                skin: skin,
+                                selected: currentSkin == skin,
+                                ls: ls,
+                                onTap: () {
+                                  context.ref.notifier(lsSkinProvider).set(skin);
+                                  showLsToast(context, '已切换主题：${skin.label}');
+                                },
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   const SizedBox(height: 12),
                   Divider(height: 1, color: ls.line),
                   const SizedBox(height: 4),
@@ -448,7 +473,9 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
-          SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
+          SizedBox(
+            height: LsBottomInset.of(context, fallback: Ls.navSpace + MediaQuery.paddingOf(context).bottom) + 12,
+          ),
         ],
       ),
     );
@@ -557,7 +584,7 @@ class _SkinSwatch extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(height: 34, child: Center(child: _preview(palette))),
+            SizedBox(height: 50, child: Center(child: _preview(palette))),
             const SizedBox(height: 5),
             Text(
               skin.label,
@@ -577,186 +604,103 @@ class _SkinSwatch extends StatelessWidget {
     );
   }
 
+  /// A miniature real chat surface: themed background, outgoing gradient bubble,
+  /// incoming bubble and primary accent. The old icons only hinted at the material.
   Widget _preview(LsColor palette) {
-    switch (skin) {
-      case LsSkin.aurora:
-        return Container(
-          width: 30,
-          height: 30,
-          padding: const EdgeInsets.all(3.5),
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: SweepGradient(colors: [Color(0xFF7C6CFF), Color(0xFF4ADEDE), Color(0xFFFFE08A), Color(0xFFFF8FD0), Color(0xFF7C6CFF)]),
+    final radius = skin == LsSkin.pixel
+        ? 3.0
+        : skin == LsSkin.neon
+            ? 6.0
+            : skin == LsSkin.holo
+                ? 13.0
+                : 11.0;
+    final bubbleRadius = skin == LsSkin.pixel
+        ? 2.0
+        : skin == LsSkin.neon
+            ? 3.0
+            : 7.0;
+    return Semantics(
+      label: '${skin.label}聊天气泡预览',
+      child: Container(
+        width: 52,
+        height: 48,
+        padding: const EdgeInsets.fromLTRB(6, 6, 6, 5),
+        decoration: BoxDecoration(
+          color: palette.bg,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: skin == LsSkin.pixel || skin == LsSkin.holo ? palette.line : palette.line.withValues(alpha: 0.8),
+            width: skin == LsSkin.pixel || skin == LsSkin.holo ? 1.4 : 1,
           ),
-          child: Container(
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(colors: [Color(0xFF7C6CFF), Color(0xFFFF6FB5)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-            ),
-          ),
-        );
-      case LsSkin.neon:
-        return Container(
-          width: 32,
-          height: 24,
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: const Color(0xFF06070F),
-            borderRadius: BorderRadius.circular(3),
-            border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.8), width: 1.2),
-            boxShadow: [BoxShadow(color: LsColor.neonCyan.withValues(alpha: 0.35), blurRadius: 6)],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(width: 15, height: 3, color: LsColor.neonCyan),
-              const SizedBox(height: 3),
-              Row(
-                children: [
-                  Container(width: 8, height: 3, color: LsColor.neonMagenta),
-                  const SizedBox(width: 3),
-                  Container(width: 3, height: 3, color: LsColor.neonLime),
-                ],
-              ),
-            ],
-          ),
-        );
-      case LsSkin.pixel:
-        return Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: LsColor.pixelLight.surface,
-            borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: LsColor.pixelInk, width: 2),
-            boxShadow: const [BoxShadow(color: LsColor.pixelInk, offset: Offset(2, 2))],
-          ),
-          child: Column(
-            children: [
-              Container(height: 7, color: LsColor.pixelInk),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(width: 5, height: 5, color: LsColor.pixelRed),
-                  const SizedBox(width: 2),
-                  Container(width: 5, height: 5, color: LsColor.pixelBlue),
-                  const SizedBox(width: 2),
-                  Container(width: 5, height: 5, color: LsColor.pixelYellow),
-                ],
-              ),
-            ],
-          ),
-        );
-      case LsSkin.holo:
-        return Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
+          boxShadow: skin == LsSkin.pixel || skin == LsSkin.holo
+              ? [BoxShadow(color: palette.line, offset: const Offset(2, 2))]
+              : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LsColor.holoGrad2,
-                border: Border.all(color: LsColor.holoInk, width: 1.8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                width: 27,
+                height: 12,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                alignment: Alignment.centerRight,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  borderRadius: BorderRadius.circular(bubbleRadius),
+                ),
+                child: Container(
+                  width: 11,
+                  height: 2,
+                  color: palette.bubbleOutText.withValues(alpha: 0.85),
+                ),
               ),
             ),
-            const Positioned(right: -2, top: -3, child: LsSparkle(size: 12, color: Colors.white)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: 30,
+                height: 11,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(
+                  color: palette.bubbleIn,
+                  borderRadius: BorderRadius.circular(bubbleRadius),
+                  border: Border.all(color: palette.line.withValues(alpha: 0.55), width: 0.6),
+                ),
+                child: Container(
+                  width: 12,
+                  height: 2,
+                  color: palette.text.withValues(alpha: 0.55),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: palette.accent,
+                      borderRadius: BorderRadius.circular(bubbleRadius),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Container(
+                  width: 9,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: palette.accentSoft,
+                    borderRadius: BorderRadius.circular(bubbleRadius),
+                  ),
+                ),
+              ],
+            ),
           ],
-        );
-      case LsSkin.xuan:
-        return Container(
-          width: 30,
-          height: 28,
-          decoration: BoxDecoration(
-            color: const Color(0xFFFBF6EC),
-            borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: const Color(0xFFE0D3BE), width: 1),
-          ),
-          child: Center(
-            child: Container(
-              width: 15,
-              height: 15,
-              decoration: BoxDecoration(
-                color: const Color(0xFFB4232A),
-                borderRadius: BorderRadius.circular(2),
-              ),
-              child: const Center(child: Text('L', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800, height: 1))),
-            ),
-          ),
-        );
-      case LsSkin.mist:
-        return SizedBox(
-          width: 32,
-          height: 30,
-          child: Stack(
-            children: [
-              Positioned(left: 0, top: 4, child: Container(width: 20, height: 20, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFBBD8E3)))),
-              Positioned(right: 0, top: 0, child: Container(width: 16, height: 16, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF8FB6C6)))),
-              Positioned(right: 2, bottom: 0, child: Container(width: 11, height: 11, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFDCEAEF)))),
-            ],
-          ),
-        );
-      case LsSkin.obsidian:
-        return Container(
-          width: 30,
-          height: 28,
-          decoration: BoxDecoration(
-            color: const Color(0xFF0B0B0D),
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.65), width: 1.1),
-          ),
-          child: Center(
-            child: Container(
-              width: 9,
-              height: 9,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(colors: [Color(0xFFFFE58A), Color(0xFFB8902A)]),
-                boxShadow: [BoxShadow(color: const Color(0xFFD4AF37).withValues(alpha: 0.6), blurRadius: 6)],
-              ),
-            ),
-          ),
-        );
-      case LsSkin.abyss:
-        return Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: const Color(0xFF04121B),
-            border: Border.all(color: const Color(0xFF35F2C8).withValues(alpha: 0.75), width: 1.4),
-            boxShadow: [BoxShadow(color: const Color(0xFF35F2C8).withValues(alpha: 0.45), blurRadius: 8)],
-          ),
-          child: Center(
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF35F2C8)),
-            ),
-          ),
-        );
-      case LsSkin.m3:
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(width: 30, height: 30, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFE4EBFE))),
-            Container(width: 20, height: 20, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF9FB6F2))),
-            Container(width: 11, height: 11, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF3E63DD))),
-          ],
-        );
-      default:
-        return Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 1.2),
-          ),
-        );
-    }
+        ),
+      ),
+    );
   }
 }

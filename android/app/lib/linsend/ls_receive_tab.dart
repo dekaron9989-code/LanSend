@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_bottom_bar.dart';
 import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
@@ -181,7 +182,9 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
               ),
             ),
           ),
-          SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
+          SizedBox(
+            height: LsBottomInset.of(context, fallback: Ls.navSpace + MediaQuery.paddingOf(context).bottom) + 12,
+          ),
         ],
       ),
     );

@@ -10,6 +10,22 @@ import 'package:localsend_isolates/model/file_status.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
+/// Measured height of the real bottom navigation / transfer dock. Pages use
+/// this instead of a fixed estimate, so large fonts and tall task docks never
+/// cover the last list item.
+class LsBottomInset extends InheritedWidget {
+  final double? height;
+
+  const LsBottomInset({required this.height, required super.child, super.key});
+
+  static double of(BuildContext context, {required double fallback}) {
+    return context.dependOnInheritedWidgetOfExactType<LsBottomInset>()?.height ?? fallback;
+  }
+
+  @override
+  bool updateShouldNotify(LsBottomInset oldWidget) => oldWidget.height != height;
+}
+
 /// 底部栏的「智能态」：
 /// - 空闲 → 普通导航（抬起式选中）
 /// - 有发送任务在进行 → 整条换成任务坞（进度环 + 文件名 + 速度/剩余 + 取消）
@@ -19,8 +35,15 @@ class LsBottomBar extends StatefulWidget {
   final int index;
   final int unread;
   final ValueChanged<int> onChange;
+  final ValueChanged<double>? onHeightChanged;
 
-  const LsBottomBar({required this.index, required this.unread, required this.onChange, super.key});
+  const LsBottomBar({
+    required this.index,
+    required this.unread,
+    required this.onChange,
+    this.onHeightChanged,
+    super.key,
+  });
 
   @override
   State<LsBottomBar> createState() => _LsBottomBarState();
@@ -37,6 +60,8 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
   /// 待机时白耗电；现在只在「有活动传输 且 App 在前台」时才跑。
   Timer? _heartbeat;
   bool _foreground = true;
+  final GlobalKey _measureKey = GlobalKey();
+  double? _lastHeight;
 
   static bool _isForeground(AppLifecycleState? s) => s == null || s == AppLifecycleState.resumed;
 
@@ -78,6 +103,20 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
       _heartbeat?.cancel();
       _heartbeat = null;
     }
+  }
+
+  Widget _measured(Widget child) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = _measureKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final height = box.size.height;
+      if (_lastHeight == null || (height - _lastHeight!).abs() > 0.5) {
+        _lastHeight = height;
+        widget.onHeightChanged?.call(height);
+      }
+    });
+    return KeyedSubtree(key: _measureKey, child: child);
   }
 
   static SendSessionState? _activeSession(Map<String, SendSessionState> sessions) {
@@ -125,10 +164,12 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     if (session == null) {
       _sessionId = null;
       _speed = 0;
-      return LsNavBar(
-        index: widget.index,
-        unread: widget.unread,
-        onChange: widget.onChange,
+      return _measured(
+        LsNavBar(
+          index: widget.index,
+          unread: widget.unread,
+          onChange: widget.onChange,
+        ),
       );
     }
 
@@ -165,7 +206,7 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
 
     // 第二版稿子的形态：任务坞浮在导航行上方，导航行本身收缩成一条文字行
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Container(
+    return _measured(Container(
       padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom + (bottom > 0 ? 8 : 14)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -185,6 +226,6 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
           ),
         ],
       ),
-    );
+    ));
   }
 }

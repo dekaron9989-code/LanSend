@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_broadcast_short">群发文件</string>
+    <string name="shortcut_broadcast_long">群发文件到附近设备</string>
+    <string name="shortcut_receive_short">接收文件</string>
+    <string name="shortcut_receive_long">查看接收服务与最近收到的文件</string>
+</resources>

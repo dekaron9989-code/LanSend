@@ -144,13 +144,17 @@ class PickFileAction extends AsyncGlobalAction {
 }
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
+  BuildContext? loadingContext;
   if (checkPlatform([TargetPlatform.android])) {
     // On android, the files are copied to the cache which takes some time.
     // ignore: unawaited_futures
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const LoadingDialog(),
+      builder: (dialogContext) {
+        loadingContext = dialogContext;
+        return const LoadingDialog();
+      },
     );
   }
   try {
@@ -188,8 +192,10 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     await showDialog(context: context, builder: (_) => const NoPermissionDialog());
     _logger.warning('Failed to pick files', e);
   } finally {
-    // ignore: use_build_context_synchronously
-    Routerino.context.popUntilRoot(); // remove loading dialog
+    // Dismiss only our loading dialog. popUntilRoot() also removed a chat
+    // page pushed above home, which made attachments unexpectedly return home.
+    final loading = loadingContext;
+    if (loading != null && loading.mounted) Navigator.of(loading).pop();
   }
 }
 
@@ -206,11 +212,15 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
     return;
   }
 
+  BuildContext? loadingContext;
   // ignore: unawaited_futures
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const LoadingDialog(),
+    builder: (dialogContext) {
+      loadingContext = dialogContext;
+      return const LoadingDialog();
+    },
   );
   await sleepAsync(200); // Wait for the dialog to be shown
   try {
@@ -237,8 +247,8 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
     // ignore: use_build_context_synchronously
     await showDialog(context: context, builder: (_) => const NoPermissionDialog());
   } finally {
-    // ignore: use_build_context_synchronously
-    Routerino.context.popUntilRoot(); // remove loading dialog
+    final loading = loadingContext;
+    if (loading != null && loading.mounted) Navigator.of(loading).pop();
   }
 }
 

@@ -3,13 +3,18 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:localsend_app/linsend/app_info.dart';
 import 'package:localsend_app/linsend/chat_page.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
+import 'package:localsend_app/linsend/ls_bottom_bar.dart';
 import 'package:localsend_app/linsend/ls_connect_sheet.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_qr_scan.dart';
 import 'package:localsend_app/linsend/ls_share_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_transfer_center.dart';
+import 'package:localsend_app/linsend/multi_send_queue.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
@@ -30,6 +35,7 @@ class LinsendChatHome extends StatefulWidget {
 }
 
 class _LinsendChatHomeState extends State<LinsendChatHome> {
+  bool _addressExpanded = false;
   bool _scanning = false;
 
   @override
@@ -114,8 +120,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             padding: EdgeInsets.zero,
             children: [
               _header(context, ls, alias, devices.length),
-              _heroCard(context, ls, devices.length, peers.length, ChatStore.instance.unreadCount),
               _quickActions(context, ls),
+              _heroCard(context, ls, devices.length, peers.length, ChatStore.instance.unreadCount),
               _shareBanner(context, ls),
               _nearbySection(context, ls, devices),
               if (peers.isNotEmpty) ...[
@@ -134,7 +140,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     subtitle: '点上面的设备开始聊天，或用手动连接输入对方 IP。\n收发文件与文字都在同一个会话里。',
                   ),
                 ),
-              SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
+              SizedBox(
+                height: LsBottomInset.of(context, fallback: Ls.navSpace + MediaQuery.paddingOf(context).bottom) + 12,
+              ),
             ],
           ),
         );
@@ -146,28 +154,41 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
   Widget _quickActions(BuildContext context, LsColor ls) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(Ls.pagePad, 10, Ls.pagePad, 0),
-      child: Row(
+      child: Column(
         children: [
-          Expanded(
-            child: _quickTile(
-              context,
-              ls,
-              icon: Icons.add_link_rounded,
-              title: '手动连接',
-              subtitle: '输入 IP 或端口',
-              onTap: _manualConnect,
-            ),
+          _quickTile(
+            context,
+            ls,
+            icon: Icons.send_to_mobile_rounded,
+            title: '群发文件',
+            subtitle: '先选文件，再选择一台或多台附近设备',
+            onTap: () => context.push(() => const MultiSendPage()),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _quickTile(
-              context,
-              ls,
-              icon: Icons.qr_code_scanner_rounded,
-              title: '扫码连接',
-              subtitle: '对准对方的二维码',
-              onTap: _scanConnect,
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _quickTile(
+                  context,
+                  ls,
+                  icon: Icons.add_link_rounded,
+                  title: '手动连接',
+                  subtitle: '输入 IP 或端口',
+                  onTap: _manualConnect,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _quickTile(
+                  context,
+                  ls,
+                  icon: Icons.qr_code_scanner_rounded,
+                  title: '扫码连接',
+                  subtitle: '对准对方的二维码',
+                  onTap: _scanConnect,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -310,14 +331,40 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.45)),
                     borderRadius: BorderRadius.circular(3),
                   ),
-                  child: const Text('v1.6', style: TextStyle(color: LsColor.neonCyan, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                  child: Text('v${AppBuildInfo.version}', style: const TextStyle(color: LsColor.neonCyan, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
                 ),
               ),
               if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 17, color: Color(0xFFFFE066))),
               const Spacer(),
-              LsIconButton(icon: Icons.radar_rounded, busy: _scanning, onPressed: _scan),
+              AnimatedBuilder(
+                animation: MultiSendQueue.instance,
+                builder: (_, __) => Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    LsIconButton(
+                      icon: Icons.list_alt_rounded,
+                      semanticLabel: MultiSendQueue.instance.activeCount > 0 ? '任务中心，${MultiSendQueue.instance.activeCount} 个活动任务' : '任务中心',
+                      onPressed: () => context.push(() => const TaskCenterPage()),
+                    ),
+                    if (MultiSendQueue.instance.activeCount > 0)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: ls.accent, borderRadius: BorderRadius.circular(8)),
+                          child: Text('${MultiSendQueue.instance.activeCount}', style: TextStyle(color: ls.bubbleOutText, fontSize: 9, fontWeight: FontWeight.w800, height: 1.1)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(width: 8),
-              LsIconButton(icon: Icons.qr_code_scanner_rounded, onPressed: _scanConnect),
+              LsIconButton(icon: Icons.radar_rounded, semanticLabel: _scanning ? '正在搜索附近设备' : '搜索附近设备', busy: _scanning, onPressed: _scan),
+              const SizedBox(width: 8),
+              LsIconButton(icon: Icons.qr_code_scanner_rounded, semanticLabel: '扫码连接', onPressed: _scanConnect),
             ],
           ),
           const SizedBox(height: 4),
@@ -360,21 +407,95 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
       card = _heroLegacy(ls, settings.https, address);
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 14, Ls.pagePad, 0),
+      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 10, Ls.pagePad, 0),
       child: Column(
         children: [
-          card,
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(child: _statCell(ls, '$onlineCount', '在线设备')),
-              const SizedBox(width: 8),
-              Expanded(child: _statCell(ls, '$peerCount', '最近会话')),
-              const SizedBox(width: 8),
-              Expanded(child: _statCell(ls, '$unread', '未读消息', highlight: unread > 0)),
-            ],
+          _addressSummary(
+            context,
+            ls,
+            address,
+            settings.https,
           ),
+          if (_addressExpanded) ...[
+            const SizedBox(height: 8),
+            card,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _statCell(ls, '$onlineCount', '在线设备')),
+                const SizedBox(width: 8),
+                Expanded(child: _statCell(ls, '$peerCount', '最近会话')),
+                const SizedBox(width: 8),
+                Expanded(child: _statCell(ls, '$unread', '未读消息', highlight: unread > 0)),
+              ],
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  /// Compact one-line address card shown by default. Expanding reveals the
+  /// full themed address artwork and statistics; nearby devices stay above the fold.
+  Widget _addressSummary(BuildContext context, LsColor ls, String address, bool https) {
+    return Semantics(
+      container: true,
+      label: '本机地址 $address，${_addressExpanded ? '已展开' : '已收起'}',
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        decoration: BoxDecoration(
+          color: ls.surfaceAlt.withValues(alpha: ls.isDark ? 0.78 : 0.9),
+          borderRadius: BorderRadius.circular(ls.isPixel ? 4 : ls.isNeon ? 10 : 18),
+          border: Border.all(color: ls.line, width: ls.isPixel || ls.isHolo ? 1.6 : 1),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(color: ls.accentSoft, shape: BoxShape.circle),
+              child: Icon(Icons.lan_rounded, size: 18, color: ls.accent),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '本机地址 · ${https ? 'HTTPS' : 'HTTP'}',
+                    style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: ls.text,
+                      fontSize: ls.isPixel ? 14 : 15.5,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'monospace',
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: '复制本机地址',
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: address));
+                if (context.mounted) showLsToast(context, '已复制本机地址');
+              },
+              icon: Icon(Icons.copy_rounded, size: 18, color: ls.textDim),
+            ),
+            IconButton(
+              tooltip: _addressExpanded ? '收起本机地址与统计' : '展开本机地址与统计',
+              onPressed: () => setState(() => _addressExpanded = !_addressExpanded),
+              icon: Icon(_addressExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 21, color: ls.textDim),
+            ),
+          ],
+        ),
       ),
     );
   }

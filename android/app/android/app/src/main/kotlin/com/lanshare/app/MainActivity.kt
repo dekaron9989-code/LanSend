@@ -49,13 +49,32 @@ class MainActivity : FlutterActivity() {
     /// replay them through the regular plugin path.
     private val pendingShareIntents = mutableListOf<Intent>()
     private var shareIntentReady = false
+    private var pendingShortcutAction: String? = null
 
     override fun onNewIntent(intent: Intent) {
+        val shortcut = parseShortcutIntent(intent)
+        if (shortcut != null) {
+            pendingShortcutAction = shortcut
+            super.onNewIntent(intent)
+            return
+        }
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntents.add(intent)
             return
         }
         super.onNewIntent(intent)
+    }
+
+    /// Launcher shortcuts use lanshare://shortcut/broadcast or /receive.
+    /// Returns null for every unrelated intent so normal launches stay untouched.
+    private fun parseShortcutIntent(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        if (intent.action != Intent.ACTION_VIEW || data.scheme != "lanshare" || data.host != "shortcut") return null
+        return when (data.lastPathSegment) {
+            "broadcast" -> "broadcast"
+            "receive" -> "receive"
+            else -> null
+        }
     }
 
     private fun onShareIntentReady() {
@@ -81,8 +100,15 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingShortcutAction = pendingShortcutAction ?: parseShortcutIntent(intent)
         val handler = MethodChannel.MethodCallHandler { call, result ->
             when (call.method) {
+                "getLaunchAction" -> {
+                    val action = pendingShortcutAction
+                    pendingShortcutAction = null
+                    result.success(action)
+                }
+
                 "pickDirectory" -> {
                     pendingResult = result
                     openDirectoryPicker(onlyPath = false)

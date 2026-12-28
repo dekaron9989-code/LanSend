@@ -25,7 +25,7 @@ class LsHelpPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, 4),
                 child: Row(
                   children: [
-                    LsIconButton(icon: Icons.arrow_back_rounded, onPressed: () => Navigator.of(context).maybePop()),
+                    LsIconButton(icon: Icons.arrow_back_rounded, semanticLabel: '返回', onPressed: () => Navigator.of(context).maybePop()),
                     const SizedBox(width: 6),
                     Text('帮助与关于', style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w700)),
                   ],
