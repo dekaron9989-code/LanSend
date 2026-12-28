@@ -645,10 +645,16 @@ class LsSwitchRow extends StatelessWidget {
     final ls = LsColor.of(context);
     final compact = LsPersonalizationScope.of(context).compactDensity;
     final active = ls.isPixel ? LsColor.pixelBlue : ls.isHolo ? LsColor.holoInk : ls.isNeon ? LsColor.neonCyan : ls.accent;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onChanged == null ? null : () => onChanged!(!value),
-      child: Padding(
+    return Semantics(
+      button: true,
+      toggled: value,
+      enabled: onChanged != null,
+      label: subtitle == null ? title : '$title. $subtitle',
+      child: ExcludeSemantics(
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        child: Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
         child: Row(
           children: [
@@ -691,6 +697,8 @@ class LsSwitchRow extends StatelessWidget {
             ),
           ],
         ),
+        ),
+      ),
       ),
     );
   }
@@ -1143,10 +1151,15 @@ class LsListTile extends StatelessWidget {
       boxBorder = Colors.white;
       radius = 12;
     }
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
+    return Semantics(
+      button: onTap != null,
+      enabled: onTap != null,
+      label: [title, if (subtitle != null) subtitle!, if (trailingText != null) trailingText!].join('. '),
+      child: ExcludeSemantics(
+        child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 6 : 8),
         child: Row(
           children: [
@@ -1182,6 +1195,8 @@ class LsListTile extends StatelessWidget {
             ],
           ],
         ),
+      ),
+      ),
       ),
     );
   }

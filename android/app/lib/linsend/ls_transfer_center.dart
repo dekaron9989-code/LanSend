@@ -25,6 +25,20 @@ String _formatBytes(int bytes) {
   return '$bytes B';
 }
 
+IconData _fileKindIcon(String name) {
+  final lower = name.toLowerCase();
+  final ext = lower.contains('.') ? lower.substring(lower.lastIndexOf('.') + 1) : '';
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'heic'].contains(ext)) return Icons.image_outlined;
+  if (['mp4', 'mkv', 'mov', 'avi', 'webm', '3gp'].contains(ext)) return Icons.movie_outlined;
+  if (['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'].contains(ext)) return Icons.audio_file_outlined;
+  if (ext == 'pdf') return Icons.picture_as_pdf_outlined;
+  if (['zip', 'rar', '7z', 'tar', 'gz'].contains(ext)) return Icons.folder_zip_outlined;
+  if (['apk', 'aab'].contains(ext)) return Icons.android_rounded;
+  if (['txt', 'md', 'log', 'csv', 'json', 'xml', 'yaml', 'yml'].contains(ext)) return Icons.description_outlined;
+  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].contains(ext)) return Icons.article_outlined;
+  return Icons.insert_drive_file_outlined;
+}
+
 /// Pick files once, choose multiple reachable devices, then hand each target
 /// to the existing local-send engine through [MultiSendQueue].
 class MultiSendPage extends StatefulWidget {
@@ -365,7 +379,7 @@ class TaskCenterPage extends StatelessWidget {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.attach_file_rounded, size: 14, color: ls.textDim),
+                            Icon(_fileKindIcon(task.fileNames.first), size: 15, color: ls.accent),
                             const SizedBox(width: 5),
                             Expanded(
                               child: Text(
