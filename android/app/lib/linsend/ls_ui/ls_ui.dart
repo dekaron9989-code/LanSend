@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 
 /// LanShare 设计系统（HeroUI 设计语言的 Flutter 实现）
@@ -1264,7 +1265,7 @@ class LsNavBar extends StatelessWidget {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => onChange(i),
-                child: Center(child: _itemWidget(ls, i)),
+                child: Center(child: _itemWidget(context, ls, i)),
               ),
             ),
         ],
@@ -1284,7 +1285,7 @@ class LsNavBar extends StatelessWidget {
     );
   }
 
-  Widget _itemWidget(LsColor ls, int i) {
+  Widget _itemWidget(BuildContext context, LsColor ls, int i) {
     final sel = i == index;
     Color fg;
     Color? decoColor;
@@ -1345,7 +1346,11 @@ class LsNavBar extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Text(
-          _items[i].label,
+          switch (_items[i].tab) {
+            0 => lsT(context, '会话', 'Chats'),
+            1 => lsT(context, '接收', 'Receive'),
+            _ => lsT(context, '设置', 'Settings'),
+          },
           style: TextStyle(
             color: fg,
             fontSize: 13.5,

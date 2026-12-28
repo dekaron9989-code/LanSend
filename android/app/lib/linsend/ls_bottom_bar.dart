@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -147,12 +148,12 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     return '${bytes.toStringAsFixed(0)} B';
   }
 
-  static String _fmtRemaining(int total, int done, double speed) {
-    if (speed <= 1024) return '等待数据…';
+  static String _fmtRemaining(BuildContext context, int total, int done, double speed) {
+    if (speed <= 1024) return lsT(context, '等待数据…', 'Waiting for data…');
     final secs = ((total - done) / speed).ceil();
-    if (secs <= 0) return '即将完成';
-    if (secs >= 60) return '剩余 ${(secs / 60).floor()} 分 ${secs % 60} 秒';
-    return '剩余 $secs 秒';
+    if (secs <= 0) return lsT(context, '即将完成', 'Almost done');
+    if (secs >= 60) return lsT(context, '剩余 ${(secs / 60).floor()} 分 ${secs % 60} 秒', '${(secs / 60).floor()}m ${secs % 60}s left');
+    return lsT(context, '剩余 $secs 秒', '${secs}s left');
   }
 
   @override
@@ -196,13 +197,13 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     final progress = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
     final waiting = session.status == SessionStatus.waiting;
     final first = session.files.values.firstOrNull;
-    final name = first?.file.fileName ?? '正在发送';
-    final title = session.files.length > 1 ? '$name 等 ${session.files.length} 个文件' : name;
+    final name = first?.file.fileName ?? lsT(context, '正在发送', 'Sending');
+    final title = session.files.length > 1 ? lsT(context, '$name 等 ${session.files.length} 个文件', '$name and ${session.files.length - 1} more') : name;
     final subtitle = waiting
-        ? '等待对方接收…'
+        ? lsT(context, '等待对方接收…', 'Waiting for the recipient…')
         : _speed > 1024
-            ? '${_fmtBytes(_speed)}/s · ${_fmtRemaining(total, done, _speed)}'
-            : '正在建立连接…';
+            ? '${_fmtBytes(_speed)}/s · ${_fmtRemaining(context, total, done, _speed)}'
+            : lsT(context, '正在建立连接…', 'Connecting…');
 
     // 第二版稿子的形态：任务坞浮在导航行上方，导航行本身收缩成一条文字行
     final bottom = MediaQuery.paddingOf(context).bottom;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/multi_send_queue.dart';
 import 'package:localsend_app/model/cross_file.dart';
@@ -49,7 +50,9 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
       final converted = await Future.wait(picked.map(CrossFileConverters.convertFileInfo));
       if (mounted && converted.isNotEmpty) setState(() => _files = converted);
     } on PlatformException catch (e) {
-      if (e.code != 'CANCELED' && mounted) showLsToast(context, '没有拿到文件：${e.message ?? e.code}', error: true);
+      if (e.code != 'CANCELED' && mounted) {
+        showLsToast(context, lsT(context, '没有拿到文件：${e.message ?? e.code}', 'Could not get files: ${e.message ?? e.code}'), error: true);
+      }
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -86,10 +89,10 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
       appBar: AppBar(
         backgroundColor: ls.bg,
         foregroundColor: ls.text,
-        title: Text('一对多发送', style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w700)),
+        title: Text(lsT(context, '一对多发送', 'Send to multiple devices'), style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [
           IconButton(
-            tooltip: '任务中心',
+            tooltip: lsT(context, '任务中心', 'Task center'),
             onPressed: () => context.push(() => const TaskCenterPage()),
             icon: Icon(Icons.list_alt_rounded, color: ls.text),
           ),
@@ -103,7 +106,14 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 children: [
-                  _sectionTitle(ls, '1', '选择文件', _files.isEmpty ? '可以一次选择多个文件，先选文件再选设备' : '已选 ${_files.length} 个 · ${_formatBytes(totalBytes)}'),
+                  _sectionTitle(
+                    ls,
+                    '1',
+                    lsT(context, '选择文件', 'Choose files'),
+                    _files.isEmpty
+                        ? lsT(context, '可以一次选择多个文件，先选文件再选设备', 'Pick one or more files, then choose where to send them')
+                        : lsT(context, '已选 ${_files.length} 个 · ${_formatBytes(totalBytes)}', '${_files.length} selected · ${_formatBytes(totalBytes)}'),
+                  ),
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -127,11 +137,13 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
                           if (_files.length > 4)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 8),
-                              child: Align(alignment: Alignment.centerLeft, child: Text('还有 ${_files.length - 4} 个文件…', style: TextStyle(color: ls.textDim, fontSize: 11.5))),
+                              child: Align(alignment: Alignment.centerLeft, child: Text(lsT(context, '还有 ${_files.length - 4} 个文件…', 'and ${_files.length - 4} more files…'), style: TextStyle(color: ls.textDim, fontSize: 11.5))),
                             ),
                         ],
                         LsButton(
-                          label: _picking ? '正在选择…' : (_files.isEmpty ? '选择文件' : '重新选择文件'),
+                          label: _picking
+                              ? lsT(context, '正在选择…', 'Choosing…')
+                              : (_files.isEmpty ? lsT(context, '选择文件', 'Choose files') : lsT(context, '重新选择文件', 'Choose different files')),
                           icon: Icons.attach_file_rounded,
                           variant: LsButtonVariant.soft,
                           expand: true,
@@ -142,13 +154,20 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  _sectionTitle(ls, '2', '选择接收设备', devices.isEmpty ? '附近没有在线设备，请先返回首页手动连接或扫码' : '已选 ${_targets.length} / ${devices.length} 台，可多选'),
+                  _sectionTitle(
+                    ls,
+                    '2',
+                    lsT(context, '选择接收设备', 'Choose recipients'),
+                    devices.isEmpty
+                        ? lsT(context, '附近没有在线设备，请先返回首页手动连接或扫码', 'No online devices nearby. Go back and connect manually or scan a QR code.')
+                        : lsT(context, '已选 ${_targets.length} / ${devices.length} 台，可多选', '${_targets.length} of ${devices.length} selected · multiple allowed'),
+                  ),
                   const SizedBox(height: 8),
                   if (devices.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(color: ls.surfaceAlt, borderRadius: BorderRadius.circular(16)),
-                      child: Center(child: Text('暂无可达设备', style: TextStyle(color: ls.textDim, fontSize: 13))),
+                      child: Center(child: Text(lsT(context, '暂无可达设备', 'No reachable devices'), style: TextStyle(color: ls.textDim, fontSize: 13))),
                     )
                   else
                     for (final device in devices)
@@ -171,8 +190,8 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
                             }),
                             activeColor: ls.accent,
                             checkColor: ls.isDark ? ls.isNeon ? Colors.black : ls.bubbleOutText : Colors.white,
-                            title: Text(device.alias.isEmpty ? '未知设备' : device.alias, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
-                            subtitle: Text('${device.ip ?? ''} · ${device.deviceModel ?? '局域网设备'}', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                            title: Text(device.alias.isEmpty ? lsT(context, '未知设备', 'Unknown device') : device.alias, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
+                            subtitle: Text('${device.ip ?? ''} · ${device.deviceModel ?? lsT(context, '局域网设备', 'LAN device')}', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
                             secondary: CircleAvatar(backgroundColor: ls.accentSoft, child: Icon(Icons.smartphone_rounded, size: 19, color: ls.accent)),
                             controlAffinity: ListTileControlAffinity.trailing,
                           ),
@@ -188,12 +207,16 @@ class _MultiSendPageState extends State<MultiSendPage> with Refena {
                 children: [
                   Expanded(
                     child: Text(
-                      _files.isEmpty ? '先选择要发送的文件' : _targets.isEmpty ? '再选择至少一台设备' : '${_files.length} 个文件 → ${_targets.length} 台设备',
+                      _files.isEmpty
+                          ? lsT(context, '先选择要发送的文件', 'Choose files to send first')
+                          : _targets.isEmpty
+                              ? lsT(context, '再选择至少一台设备', 'Then choose at least one device')
+                              : lsT(context, '${_files.length} 个文件 → ${_targets.length} 台设备', '${_files.length} files → ${_targets.length} devices'),
                       style: TextStyle(color: ls.textDim, fontSize: 12),
                     ),
                   ),
                   LsButton(
-                    label: _targets.isEmpty ? '发送' : '发送到 ${_targets.length} 台',
+                    label: _targets.isEmpty ? lsT(context, '发送', 'Send') : lsT(context, '发送到 ${_targets.length} 台', 'Send to ${_targets.length}'),
                     icon: Icons.send_rounded,
                     onPressed: _files.isEmpty || _targets.isEmpty ? null : () => _start(devices),
                   ),
@@ -246,14 +269,14 @@ class TaskCenterPage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: ls.bg,
         foregroundColor: ls.text,
-        title: Text('任务中心', style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w700)),
+        title: Text(lsT(context, '任务中心', 'Task center'), style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [
           AnimatedBuilder(
             animation: MultiSendQueue.instance,
             builder: (_, __) {
               final hasFinished = MultiSendQueue.instance.tasks.any((t) => t.status == MultiSendStatus.done || t.status == MultiSendStatus.failed || t.status == MultiSendStatus.canceled);
               return IconButton(
-                tooltip: '清除已结束任务',
+                tooltip: lsT(context, '清除已结束任务', 'Clear finished tasks'),
                 onPressed: hasFinished ? MultiSendQueue.instance.clearFinished : null,
                 icon: Icon(Icons.cleaning_services_outlined, color: hasFinished ? ls.text : ls.textDim.withValues(alpha: 0.4)),
               );
@@ -270,8 +293,12 @@ class TaskCenterPage extends StatelessWidget {
             if (tasks.isEmpty) {
               return LsEmpty(
                 icon: Icons.task_alt_rounded,
-                title: '还没有群发任务',
-                subtitle: '首页点「群发文件」，一次选择多台设备后，可在这里查看逐目标进度并重试失败项。',
+                title: lsT(context, '还没有群发任务', 'No broadcast tasks yet'),
+                subtitle: lsT(
+                  context,
+                  '首页点「群发文件」，一次选择多台设备后，可在这里查看逐目标进度并重试失败项。',
+                  'Tap “Send to multiple devices” on Home, choose files and recipients, then track each target and retry failures here.',
+                ),
               );
             }
             return ListView.builder(
@@ -280,7 +307,7 @@ class TaskCenterPage extends StatelessWidget {
               itemBuilder: (context, index) {
                 final task = tasks[index];
                 final progress = _progressOf(task, sessions, transfers);
-                final status = _statusOf(task, progress, ls);
+                final status = _statusOf(context, task, progress, ls);
                 final canCancel = task.status == MultiSendStatus.waiting || task.status == MultiSendStatus.sending;
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
@@ -299,14 +326,14 @@ class TaskCenterPage extends StatelessWidget {
                               children: [
                                 Text(task.targetAlias, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 2),
-                                Text('${task.files.length} 个文件 · ${_formatBytes(task.totalBytes)}', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                                Text(lsT(context, '${task.files.length} 个文件 · ${_formatBytes(task.totalBytes)}', '${task.files.length} files · ${_formatBytes(task.totalBytes)}'), style: TextStyle(color: ls.textDim, fontSize: 11.5)),
                               ],
                             ),
                           ),
                           if (canCancel)
-                            TextButton(onPressed: () => MultiSendQueue.instance.cancel(task.id), child: Text('取消', style: TextStyle(color: ls.textDim, fontSize: 12)))
+                            TextButton(onPressed: () => MultiSendQueue.instance.cancel(task.id), child: Text(lsT(context, '取消', 'Cancel'), style: TextStyle(color: ls.textDim, fontSize: 12)))
                           else if (task.status == MultiSendStatus.failed)
-                            TextButton(onPressed: () => MultiSendQueue.instance.retry(task.id), child: Text('重试', style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
+                            TextButton(onPressed: () => MultiSendQueue.instance.retry(task.id), child: Text(lsT(context, '重试', 'Retry'), style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -356,18 +383,18 @@ class TaskCenterPage extends StatelessWidget {
     return (done / total).clamp(0.0, 1.0);
   }
 
-  static (String, Color) _statusOf(MultiSendTask task, double progress, LsColor ls) {
+  static (String, Color) _statusOf(BuildContext context, MultiSendTask task, double progress, LsColor ls) {
     switch (task.status) {
       case MultiSendStatus.waiting:
-        return ('排队中，等待前一个目标完成', ls.textDim);
+        return (lsT(context, '排队中，等待前一个目标完成', 'Queued behind the current recipient'), ls.textDim);
       case MultiSendStatus.sending:
-        return ('正在发送 ${(progress * 100).round()}%', ls.accent);
+        return (lsT(context, '正在发送 ${(progress * 100).round()}%', 'Sending ${(progress * 100).round()}%'), ls.accent);
       case MultiSendStatus.done:
-        return ('已发送', ls.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D));
+        return (lsT(context, '已发送', 'Sent'), ls.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D));
       case MultiSendStatus.failed:
-        return ('发送失败', ls.isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626));
+        return (lsT(context, '发送失败', 'Send failed'), ls.isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626));
       case MultiSendStatus.canceled:
-        return ('已取消', ls.textDim);
+        return (lsT(context, '已取消', 'Canceled'), ls.textDim);
     }
   }
 }

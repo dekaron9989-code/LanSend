@@ -46,6 +46,7 @@ class TransferNotification {
         channelName: _requiredStrings.titleReceiving,
         title: _title(),
         text: _text(),
+        actionLabel: _requiredStrings.cancelTransfer,
       );
     }
   }
@@ -68,7 +69,7 @@ class TransferNotification {
     transfer.totalBytes = totalBytes;
     transfer.speedInBytes = measureSpeed(startTime: startTime, endTime: endTime, bytes: currentBytes);
 
-    ForegroundService.updateNotification(title: _title(), text: _text());
+    ForegroundService.updateNotification(title: _title(), text: _text(), actionLabel: _requiredStrings.cancelTransfer);
   }
 
   /// Unregisters a transfer, stopping the service once the last one is gone.
@@ -80,7 +81,7 @@ class TransferNotification {
     if (_transfers.isEmpty) {
       ForegroundService.stop();
     } else {
-      ForegroundService.updateNotification(title: _title(), text: _text());
+      ForegroundService.updateNotification(title: _title(), text: _text(), actionLabel: _requiredStrings.cancelTransfer);
     }
   }
 

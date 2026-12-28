@@ -6,6 +6,7 @@ import 'package:localsend_isolates/util/notification_strings.dart';
 /// Lazy, so it resolves after the locale has been applied in `preInit`. The locale is pinned on
 /// app start, so binding the translation members once is enough.
 final notificationStrings = NotificationStrings(
+  cancelTransfer: t.general.cancel,
   titleReceiving: t.progressPage.titleReceiving,
   titleSending: t.progressPage.titleSending,
   remainingTimeMinutes: t.progressPage.remainingTime.minutes,

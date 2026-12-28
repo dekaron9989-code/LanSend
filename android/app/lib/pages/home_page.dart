@@ -12,6 +12,7 @@ import 'package:localsend_app/linsend/ls_receive_tab.dart';
 import 'package:localsend_app/linsend/ls_settings_tab.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_shortcuts.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_transfer_center.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -182,7 +183,13 @@ class _HomePageState extends State<HomePage> with Refena, WidgetsBindingObserver
                         return NavigationRailDestination(
                           // The initial tab, not the current one: the tab is only set after the first frame.
                           icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
-                          label: Text(tab.label),
+                          label: Text(
+                            switch (tab) {
+                              HomeTab.send => lsT(context, '会话', 'Chats'),
+                              HomeTab.receive => lsT(context, '接收', 'Receive'),
+                              HomeTab.settings => lsT(context, '设置', 'Settings'),
+                            },
+                          ),
                         );
                       }).toList(),
                     ),

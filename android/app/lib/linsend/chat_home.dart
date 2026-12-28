@@ -13,6 +13,7 @@ import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_qr_scan.dart';
 import 'package:localsend_app/linsend/ls_share_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_transfer_center.dart';
 import 'package:localsend_app/linsend/multi_send_queue.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
@@ -125,7 +126,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               _shareBanner(context, ls),
               _nearbySection(context, ls, devices),
               if (peers.isNotEmpty) ...[
-                LsSectionHeader(title: '最近会话 · ${peers.length}'),
+                LsSectionHeader(title: lsT(context, '最近会话 · ${peers.length}', 'Recent chats · ${peers.length}')),
                 ...peers.map((peer) {
                   final device = context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
                       context.read(lastDevicesProvider).firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
@@ -136,8 +137,12 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   padding: const EdgeInsets.only(top: 18),
                   child: LsEmpty(
                     icon: Icons.forum_outlined,
-                    title: '还没有会话',
-                    subtitle: '点上面的设备开始聊天，或用手动连接输入对方 IP。\n收发文件与文字都在同一个会话里。',
+                    title: lsT(context, '还没有会话', 'No chats yet'),
+                    subtitle: lsT(
+                      context,
+                      '点上面的设备开始聊天，或用手动连接输入对方 IP。\n收发文件与文字都在同一个会话里。',
+                      'Tap a device above to start chatting, or connect manually with its IP.\nSend files and messages in the same conversation.',
+                    ),
                   ),
                 ),
               SizedBox(
@@ -160,8 +165,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             context,
             ls,
             icon: Icons.send_to_mobile_rounded,
-            title: '群发文件',
-            subtitle: '先选文件，再选择一台或多台附近设备',
+            title: lsT(context, '群发文件', 'Send to multiple'),
+            subtitle: lsT(context, '先选文件，再选择一台或多台附近设备', 'Pick files, then choose one or more nearby devices'),
             onTap: () => context.push(() => const MultiSendPage()),
           ),
           const SizedBox(height: 8),
@@ -172,8 +177,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   context,
                   ls,
                   icon: Icons.add_link_rounded,
-                  title: '手动连接',
-                  subtitle: '输入 IP 或端口',
+                  title: lsT(context, '手动连接', 'Manual connect'),
+                  subtitle: lsT(context, '输入 IP 或端口', 'Enter IP or port'),
                   onTap: _manualConnect,
                 ),
               ),
@@ -183,8 +188,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   context,
                   ls,
                   icon: Icons.qr_code_scanner_rounded,
-                  title: '扫码连接',
-                  subtitle: '对准对方的二维码',
+                  title: lsT(context, '扫码连接', 'Scan QR'),
+                  subtitle: lsT(context, '对准对方的二维码', 'Point at the other device’s QR'),
                   onTap: _scanConnect,
                 ),
               ),
@@ -312,7 +317,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           Row(
             children: [
               Text(
-                '会话',
+                lsT(context, '会话', 'Chats'),
                 style: TextStyle(
                   color: ls.text,
                   fontSize: ls.isPixel ? 24 : 27,
@@ -343,7 +348,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                   children: [
                     LsIconButton(
                       icon: Icons.list_alt_rounded,
-                      semanticLabel: MultiSendQueue.instance.activeCount > 0 ? '任务中心，${MultiSendQueue.instance.activeCount} 个活动任务' : '任务中心',
+                      semanticLabel: MultiSendQueue.instance.activeCount > 0
+                          ? lsT(context, '任务中心，${MultiSendQueue.instance.activeCount} 个活动任务', 'Task center, ${MultiSendQueue.instance.activeCount} active tasks')
+                          : lsT(context, '任务中心', 'Task center'),
                       onPressed: () => context.push(() => const TaskCenterPage()),
                     ),
                     if (MultiSendQueue.instance.activeCount > 0)
@@ -362,9 +369,14 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                 ),
               ),
               const SizedBox(width: 8),
-              LsIconButton(icon: Icons.radar_rounded, semanticLabel: _scanning ? '正在搜索附近设备' : '搜索附近设备', busy: _scanning, onPressed: _scan),
+              LsIconButton(
+                icon: Icons.radar_rounded,
+                semanticLabel: _scanning ? lsT(context, '正在搜索附近设备', 'Searching for nearby devices') : lsT(context, '搜索附近设备', 'Search for nearby devices'),
+                busy: _scanning,
+                onPressed: _scan,
+              ),
               const SizedBox(width: 8),
-              LsIconButton(icon: Icons.qr_code_scanner_rounded, semanticLabel: '扫码连接', onPressed: _scanConnect),
+              LsIconButton(icon: Icons.qr_code_scanner_rounded, semanticLabel: lsT(context, '扫码连接', 'Scan QR to connect'), onPressed: _scanConnect),
             ],
           ),
           const SizedBox(height: 4),
@@ -377,7 +389,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               ),
               const SizedBox(width: 6),
               Text(
-                '我是「$alias」 · $onlineCount 台设备在线',
+                lsT(context, '我是「$alias」 · $onlineCount 台设备在线', 'I’m “$alias” · $onlineCount devices online'),
                 style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
               ),
             ],
@@ -422,11 +434,11 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: _statCell(ls, '$onlineCount', '在线设备')),
+                Expanded(child: _statCell(ls, '$onlineCount', lsT(context, '在线设备', 'Online'))),
                 const SizedBox(width: 8),
-                Expanded(child: _statCell(ls, '$peerCount', '最近会话')),
+                Expanded(child: _statCell(ls, '$peerCount', lsT(context, '最近会话', 'Recent chats'))),
                 const SizedBox(width: 8),
-                Expanded(child: _statCell(ls, '$unread', '未读消息', highlight: unread > 0)),
+                Expanded(child: _statCell(ls, '$unread', lsT(context, '未读消息', 'Unread'), highlight: unread > 0)),
               ],
             ),
           ],
@@ -440,7 +452,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
   Widget _addressSummary(BuildContext context, LsColor ls, String address, bool https) {
     return Semantics(
       container: true,
-      label: '本机地址 $address，${_addressExpanded ? '已展开' : '已收起'}',
+      label: _addressExpanded
+          ? lsT(context, '本机地址 $address，已展开', 'This device address $address, expanded')
+          : lsT(context, '本机地址 $address，已收起', 'This device address $address, collapsed'),
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
         decoration: BoxDecoration(
@@ -462,7 +476,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '本机地址 · ${https ? 'HTTPS' : 'HTTP'}',
+                    lsT(context, '本机地址 · ${https ? 'HTTPS' : 'HTTP'}', 'This device · ${https ? 'HTTPS' : 'HTTP'}'),
                     style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
                   ),
                   const SizedBox(height: 2),
@@ -482,15 +496,17 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               ),
             ),
             IconButton(
-              tooltip: '复制本机地址',
+              tooltip: lsT(context, '复制本机地址', 'Copy this device address'),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: address));
-                if (context.mounted) showLsToast(context, '已复制本机地址');
+                if (context.mounted) showLsToast(context, lsT(context, '已复制本机地址', 'Device address copied'));
               },
               icon: Icon(Icons.copy_rounded, size: 18, color: ls.textDim),
             ),
             IconButton(
-              tooltip: _addressExpanded ? '收起本机地址与统计' : '展开本机地址与统计',
+              tooltip: _addressExpanded
+                  ? lsT(context, '收起本机地址与统计', 'Collapse address and stats')
+                  : lsT(context, '展开本机地址与统计', 'Expand address and stats'),
               onPressed: () => setState(() => _addressExpanded = !_addressExpanded),
               icon: Icon(_addressExpanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 21, color: ls.textDim),
             ),
@@ -986,15 +1002,19 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         padding: const EdgeInsets.only(top: 16),
         child: LsEmpty(
           icon: Icons.wifi_find_rounded,
-          title: '正在寻找同一局域网的设备…',
-          subtitle: '让对方的 LanShare 保持在前台；还搜不到，就用下面的「手动连接」或「扫码连接」。',
+          title: lsT(context, '正在寻找同一局域网的设备…', 'Looking for devices on your LAN…'),
+          subtitle: lsT(
+            context,
+            '让对方的 LanShare 保持在前台；还搜不到，就用下面的「手动连接」或「扫码连接」。',
+            'Keep LanShare open on the other device. If it still does not appear, use Manual connect or Scan QR.',
+          ),
         ),
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LsSectionHeader(title: '附近设备 · ${devices.length}', action: '扫描', onAction: _scan),
+        LsSectionHeader(title: lsT(context, '附近设备 · ${devices.length}', 'Nearby devices · ${devices.length}'), action: lsT(context, '扫描', 'Scan'), onAction: _scan),
         ...devices.map((device) => _deviceRow(context, ls, device)),
       ],
     );
@@ -1120,7 +1140,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         children: [
           Icon(Icons.chat_bubble_outline_rounded, size: 13, color: fg),
           const SizedBox(width: 5),
-          Text('发消息', style: TextStyle(color: fg, fontSize: ls.isPixel ? 11 : 11.5, fontWeight: ls.isPixel || ls.isHolo ? FontWeight.w800 : FontWeight.w600)),
+                    Text(lsT(context, '发消息', 'Message'), style: TextStyle(color: fg, fontSize: ls.isPixel ? 11 : 11.5, fontWeight: ls.isPixel || ls.isHolo ? FontWeight.w800 : FontWeight.w600)),
         ],
       ),
     );

@@ -4,6 +4,9 @@
 /// Inject an instance via `TransferNotification.init` to keep this package independent of the
 /// app's localization implementation.
 class NotificationStrings {
+  /// Action button shown on the active transfer notification.
+  final String cancelTransfer;
+
   /// Title while files are being received, e.g. "Receiving files".
   final String titleReceiving;
 
@@ -17,6 +20,7 @@ class NotificationStrings {
   final String Function({required num h, required num m}) remainingTimeLong;
 
   const NotificationStrings({
+    required this.cancelTransfer,
     required this.titleReceiving,
     required this.titleSending,
     required this.remainingTimeMinutes,

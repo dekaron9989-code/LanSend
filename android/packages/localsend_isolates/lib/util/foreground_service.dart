@@ -11,6 +11,37 @@ const _serviceId = 1;
 /// Notifications cannot sensibly be redrawn as often as transfer progress arrives.
 const _updateInterval = Duration(milliseconds: 500);
 
+/// Button id used by the active-transfer notification.
+const cancelTransferActionId = 'cancel_transfer';
+
+typedef ForegroundActionHandler = void Function(String action);
+
+/// Entry point for the foreground task isolate. The transfer itself stays in
+/// the existing Rust/isolate pipeline; this handler only forwards actions.
+@pragma('vm:entry-point')
+void _foregroundTaskCallback() {
+  FlutterForegroundTask.setTaskHandler(_ForegroundActionHandler());
+}
+
+class _ForegroundActionHandler extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    FlutterForegroundTask.sendDataToMain(<String, Object>{
+      'type': 'notification_action',
+      'action': id,
+    });
+  }
+}
+
 /// An Android foreground service that keeps the app process alive.
 class ForegroundService {
   ForegroundService._();
@@ -26,10 +57,30 @@ class ForegroundService {
   static DateTime? _lastUpdate;
   static String? _lastTitle;
   static String? _lastText;
+  static String? _lastActionLabel;
+  static ForegroundActionHandler? _actionHandler;
+  static bool _actionListenerRegistered = false;
 
   /// The service exists on Android only. On iOS the app keeps running in the background anyway,
   /// and on desktop there is nothing to keep alive.
   static bool get _isSupported => defaultTargetPlatform == TargetPlatform.android;
+
+  /// Registers the main-isolate handler for notification actions. Safe to
+  /// call repeatedly; only the first call installs the isolate port.
+  static void listenForActions(ForegroundActionHandler handler) {
+    _actionHandler = handler;
+    if (_actionListenerRegistered || !_isSupported) return;
+    _actionListenerRegistered = true;
+    FlutterForegroundTask.initCommunicationPort();
+    FlutterForegroundTask.addTaskDataCallback(_onTaskData);
+  }
+
+  static void _onTaskData(Object data) {
+    if (data is! Map) return;
+    if (data['type'] != 'notification_action') return;
+    final action = data['action'];
+    if (action is String) _actionHandler?.call(action);
+  }
 
   /// Whether the service is currently keeping the process alive.
   static bool get isRunning => _running;
@@ -52,6 +103,7 @@ class ForegroundService {
     required String channelName,
     required String title,
     required String text,
+    required String actionLabel,
   }) {
     if (!_isSupported) {
       return;
@@ -60,6 +112,7 @@ class ForegroundService {
     _lastUpdate = null;
     _lastTitle = null;
     _lastText = null;
+    _lastActionLabel = null;
     _queue.add(() async {
       if (_running) {
         return;
@@ -73,6 +126,8 @@ class ForegroundService {
         serviceTypes: const [ForegroundServiceTypes.dataSync],
         notificationTitle: title,
         notificationText: text,
+        notificationButtons: [NotificationButton(id: cancelTransferActionId, text: actionLabel)],
+        callback: _foregroundTaskCallback,
       );
 
       if (result is ServiceRequestFailure) {
@@ -83,6 +138,7 @@ class ForegroundService {
       }
 
       _running = true;
+      _lastActionLabel = actionLabel;
     });
   }
 
@@ -91,7 +147,7 @@ class ForegroundService {
   ///
   /// The [title] can change while the service runs, because what the service is keeping alive
   /// may change without it ever stopping.
-  static void updateNotification({required String title, required String text}) {
+  static void updateNotification({required String title, required String text, required String actionLabel}) {
     if (!_isSupported) {
       return;
     }
@@ -103,18 +159,23 @@ class ForegroundService {
     }
     _lastUpdate = now;
 
-    if (title == _lastTitle && text == _lastText) {
+    if (title == _lastTitle && text == _lastText && actionLabel == _lastActionLabel) {
       return;
     }
     _lastTitle = title;
     _lastText = text;
+    _lastActionLabel = actionLabel;
 
     _queue.add(() async {
       if (!_running) {
         return;
       }
 
-      final result = await FlutterForegroundTask.updateService(notificationTitle: title, notificationText: text);
+      final result = await FlutterForegroundTask.updateService(
+        notificationTitle: title,
+        notificationText: text,
+        notificationButtons: [NotificationButton(id: cancelTransferActionId, text: actionLabel)],
+      );
       if (result is ServiceRequestFailure) {
         _logger.warning('Could not update the foreground service', result.error);
       }
@@ -130,6 +191,7 @@ class ForegroundService {
     _lastUpdate = null;
     _lastTitle = null;
     _lastText = null;
+    _lastActionLabel = null;
     _queue.add(() async {
       if (!_running) {
         return;

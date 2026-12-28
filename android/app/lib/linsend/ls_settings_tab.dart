@@ -7,6 +7,7 @@ import 'package:localsend_app/linsend/ls_diagnose_page.dart';
 import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
@@ -244,11 +245,17 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Text('主题包', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      Text(lsT(context, '主题包', 'Themes'), style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          currentSkin == LsSkin.violet ? '切换后立即生效' : '当前：${currentSkin.label} · ${currentSkin.desc}',
+                          currentSkin == LsSkin.violet
+                              ? lsT(context, '切换后立即生效', 'Applies immediately')
+                              : lsT(
+                                  context,
+                                  '当前：${currentSkin.label} · ${currentSkin.desc}',
+                                  'Current: ${lsSkinLabel(currentSkin, true)} · ${lsSkinDesc(currentSkin, true)}',
+                                ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: ls.textDim, fontSize: 11.5),
@@ -258,19 +265,19 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   ),
                   const SizedBox(height: 10),
                   for (final group in const [
-                    (title: '核心主题 · 经典渐变', hint: '稳定、清晰，适合日常长期使用', skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite]),
-                    (title: '质感主题 · 柔和材质', hint: '宣纸、雾面与深色高级质感', skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss]),
-                    (title: '实验主题 · 材质与动效', hint: '个性更强，低端机建议关闭主题动效', skins: [LsSkin.aurora, LsSkin.neon, LsSkin.pixel, LsSkin.holo]),
+                    (title: '核心主题 · 经典渐变', enTitle: 'Core · Classic gradients', hint: '稳定、清晰，适合日常长期使用', enHint: 'Stable and clear for everyday use', skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite]),
+                    (title: '质感主题 · 柔和材质', enTitle: 'Textured · Soft materials', hint: '宣纸、雾面与深色高级质感', enHint: 'Paper, mist, and premium dark surfaces', skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss]),
+                    (title: '实验主题 · 材质与动效', enTitle: 'Experimental · Materials & motion', hint: '个性更强，低端机建议关闭主题动效', enHint: 'More expressive; turn off theme motion on low-end devices', skins: [LsSkin.aurora, LsSkin.neon, LsSkin.pixel, LsSkin.holo]),
                   ]) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 2, bottom: 7),
                       child: Row(
                         children: [
-                          Text(group.title, style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          Text(lsT(context, group.title, group.enTitle), style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              group.hint,
+                              lsT(context, group.hint, group.enHint),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: ls.textDim, fontSize: 10.5),
@@ -303,7 +310,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                                 ls: ls,
                                 onTap: () {
                                   context.ref.notifier(lsSkinProvider).set(skin);
-                                  showLsToast(context, '已切换主题：${skin.label}');
+                                  showLsToast(context, lsT(context, '已切换主题：${skin.label}', 'Theme changed: ${lsSkinLabel(skin, true)}'));
                                 },
                               ),
                           ],
@@ -584,10 +591,10 @@ class _SkinSwatch extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(height: 50, child: Center(child: _preview(palette))),
+            SizedBox(height: 50, child: Center(child: _preview(context, palette))),
             const SizedBox(height: 5),
             Text(
-              skin.label,
+              lsT(context, skin.label, lsSkinLabel(skin, true)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -606,7 +613,7 @@ class _SkinSwatch extends StatelessWidget {
 
   /// A miniature real chat surface: themed background, outgoing gradient bubble,
   /// incoming bubble and primary accent. The old icons only hinted at the material.
-  Widget _preview(LsColor palette) {
+  Widget _preview(BuildContext context, LsColor palette) {
     final radius = skin == LsSkin.pixel
         ? 3.0
         : skin == LsSkin.neon
@@ -620,7 +627,7 @@ class _SkinSwatch extends StatelessWidget {
             ? 3.0
             : 7.0;
     return Semantics(
-      label: '${skin.label}聊天气泡预览',
+      label: lsT(context, '${skin.label}聊天气泡预览', '${lsSkinLabel(skin, true)} chat bubble preview'),
       child: Container(
         width: 52,
         height: 48,

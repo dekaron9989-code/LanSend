@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
@@ -13,6 +14,7 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/server/server_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/last_devices.provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
@@ -48,6 +50,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   final _controller = TextEditingController();
   final _searchController = TextEditingController();
   final _scroll = ScrollController();
+  late ChatPeer _peer;
+  Device? _fallbackDevice;
   bool _sending = false;
   String? _activeSendSessionId;
   bool _reconnecting = false;
@@ -57,7 +61,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   final Set<String> _selected = {};
   DateTime _lastToggleAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  String get _fp => widget.peer.fingerprint;
+  String get _fp => _peer.fingerprint;
 
   /// 附近设备里同一台设备的最新快照：从「最近会话」进来时带的是历史 Device，
   /// 它的通道状态可能早就过期（显示「离线」但对方其实在线），这里优先用实时快照。
@@ -66,12 +70,14 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   Device? get _device {
     final live = _live;
     if (live != null) return live;
-    return widget.device;
+    return _fallbackDevice;
   }
 
   @override
   void initState() {
     super.initState();
+    _peer = widget.peer;
+    _fallbackDevice = widget.device;
     ChatStore.instance.load();
     ChatStore.instance.markRead(_fp);
     ChatStore.instance.addListener(_onStoreChanged);
@@ -175,6 +181,32 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     });
   }
 
+  void _selectWidePeer(ChatPeer peer) {
+    if (peer.fingerprint == _fp) return;
+    if (_sending) {
+      showLsToast(context, lsT(context, '当前还有内容在发送，请稍候再切换会话', 'Something is still sending. Wait before switching chats.'));
+      return;
+    }
+    final device = context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
+        context.read(lastDevicesProvider).firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
+    _searchController.clear();
+    setState(() {
+      _peer = peer;
+      _fallbackDevice = device;
+      _activeSendSessionId = null;
+      _reconnecting = false;
+      _searching = false;
+      _query = '';
+      _selecting = false;
+      _selected.clear();
+    });
+    ChatStore.instance.markRead(peer.fingerprint);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
   Future<void> _deleteSelected() async {
     if (_selected.isEmpty) return;
     final count = _selected.length;
@@ -183,18 +215,21 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       builder: (ctx) => AlertDialog(
         backgroundColor: LsColor.of(ctx).surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ls.rLg)),
-        title: Text('删除 $count 条消息？', style: TextStyle(color: LsColor.of(ctx).text, fontSize: 16, fontWeight: FontWeight.w700)),
-        content: Text('只删除本机聊天记录，不会删除已经保存的文件。', style: TextStyle(color: LsColor.of(ctx).textDim, fontSize: 13, height: 1.5)),
+        title: Text(lsT(ctx, '删除 $count 条消息？', 'Delete $count messages?'), style: TextStyle(color: LsColor.of(ctx).text, fontSize: 16, fontWeight: FontWeight.w700)),
+        content: Text(
+          lsT(ctx, '只删除本机聊天记录，不会删除已经保存的文件。', 'Only removes these messages from this device. Saved files are not deleted.'),
+          style: TextStyle(color: LsColor.of(ctx).textDim, fontSize: 13, height: 1.5),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text('取消', style: TextStyle(color: LsColor.of(ctx).textDim))),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('删除', style: TextStyle(color: Color(0xFFEF4444)))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: LsColor.of(ctx).textDim))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(lsT(ctx, '删除', 'Delete'), style: const TextStyle(color: Color(0xFFEF4444)))),
         ],
       ),
     );
     if (yes != true || !mounted) return;
     final removed = ChatStore.instance.removeMessages(_fp, Set.of(_selected));
     _stopSelecting();
-    if (removed > 0) showLsToast(context, '已删除 $removed 条消息');
+    if (removed > 0) showLsToast(context, lsT(context, '已删除 $removed 条消息', 'Deleted $removed messages'));
   }
 
   void _onStoreChanged() {
@@ -220,13 +255,13 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
 
   String get _subtitle {
     final device = _device;
-    if (device == null) return '离线 · 从首页重新连接后可发送';
-    if (!_online) return '离线 · 点下方重新连接';
+    if (device == null) return lsT(context, '离线 · 从首页重新连接后可发送', 'Offline · reconnect from Home to send');
+    if (!_online) return lsT(context, '离线 · 点下方重新连接', 'Offline · reconnect below');
     final channel = device.channels.whereType<HttpChannel>().firstOrNull;
     final host = channel?.host ?? device.ip ?? '';
     final port = channel?.port ?? device.port;
     final proto = (channel?.https ?? device.https) ? 'https' : 'http';
-    return '在线 · $host:$port · $proto';
+    return lsT(context, '在线 · $host:$port · $proto', 'Online · $host:$port · $proto');
   }
 
   Future<void> _reconnect() async {
@@ -237,7 +272,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     } catch (_) {}
     if (!mounted) return;
     setState(() => _reconnecting = false);
-    if (!_online) showLsToast(context, '还没找到该设备，确认对方打开了 LanShare', error: true);
+    if (!_online) showLsToast(context, lsT(context, '还没找到该设备，确认对方打开了 LanShare', 'Device not found yet. Make sure LanShare is open on the other device.'), error: true);
   }
 
   Future<void> _sendText() async {
@@ -510,7 +545,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(headerHeight),
             child: _Header(
-              peer: widget.peer,
+              peer: _peer,
               subtitle: _subtitle,
               online: _online,
               ls: ls,
@@ -541,14 +576,14 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '对方当前不可达，消息会一发出就失败',
+                          lsT(context, '对方当前不可达，消息会一发出就失败', 'This device is unreachable. New messages will fail immediately.'),
                           style: TextStyle(color: ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309), fontSize: 11.5),
                         ),
                       ),
                       GestureDetector(
                         onTap: _reconnecting ? null : _reconnect,
                         child: Text(
-                          _reconnecting ? '搜索中…' : '重新连接',
+                          _reconnecting ? lsT(context, '搜索中…', 'Searching…') : lsT(context, '重新连接', 'Reconnect'),
                           style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -577,7 +612,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                           style: TextStyle(color: ls.text, fontSize: 13.5),
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText: '搜索文字或文件名',
+                            hintText: lsT(context, '搜索文字或文件名', 'Search messages or file names'),
                             hintStyle: TextStyle(color: ls.textDim, fontSize: 13),
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -586,7 +621,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                       ),
                       if (_query.isNotEmpty)
                         IconButton(
-                          tooltip: '清除搜索',
+                          tooltip: lsT(context, '清除搜索', 'Clear search'),
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
@@ -594,7 +629,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                           icon: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
                         ),
                       IconButton(
-                        tooltip: '关闭搜索',
+                        tooltip: lsT(context, '关闭搜索', 'Close search'),
                         onPressed: _stopSearch,
                         icon: Icon(Icons.done_rounded, size: 19, color: ls.accent),
                       ),
@@ -607,7 +642,9 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      visibleMessages.isEmpty ? '没有匹配的消息' : '找到 ${visibleMessages.length} 条消息',
+                      visibleMessages.isEmpty
+                          ? lsT(context, '没有匹配的消息', 'No matching messages')
+                          : lsT(context, '找到 ${visibleMessages.length} 条消息', '${visibleMessages.length} messages found'),
                       style: TextStyle(color: ls.textDim, fontSize: 11.5),
                     ),
                   ),
@@ -625,7 +662,9 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          _selected.isEmpty ? '点消息或长按进入多选' : '已选 ${_selected.length} / ${messages.length} 条',
+                          _selected.isEmpty
+                              ? lsT(context, '点消息或长按进入多选', 'Tap a message or long-press to select')
+                              : lsT(context, '已选 ${_selected.length} / ${messages.length} 条', '${_selected.length} of ${messages.length} selected'),
                           style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -641,14 +680,17 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                       ..addAll(messages.map((m) => m.id));
                                   }
                                 }),
-                        child: Text(_selected.length == messages.length && messages.isNotEmpty ? '取消全选' : '全选', style: TextStyle(color: ls.accent, fontSize: 12.5)),
+                        child: Text(
+                          _selected.length == messages.length && messages.isNotEmpty ? lsT(context, '取消全选', 'Clear') : lsT(context, '全选', 'Select all'),
+                          style: TextStyle(color: ls.accent, fontSize: 12.5),
+                        ),
                       ),
                       TextButton(
                         onPressed: _selected.isEmpty ? null : _deleteSelected,
-                        child: Text('删除', style: TextStyle(color: _selected.isEmpty ? ls.textDim : const Color(0xFFEF4444), fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        child: Text(lsT(context, '删除', 'Delete'), style: TextStyle(color: _selected.isEmpty ? ls.textDim : const Color(0xFFEF4444), fontSize: 12.5, fontWeight: FontWeight.w700)),
                       ),
                       IconButton(
-                        tooltip: '退出多选',
+                        tooltip: lsT(context, '退出多选', 'Exit selection'),
                         onPressed: _stopSelecting,
                         icon: Icon(Icons.close_rounded, size: 19, color: ls.textDim),
                       ),
@@ -657,11 +699,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 ),
               Expanded(
                 child: messages.isEmpty
-                    ? _EmptyHint(ls: ls, alias: widget.peer.alias)
+                    ? _EmptyHint(ls: ls, alias: _peer.alias)
                     : visibleMessages.isEmpty
                         ? Center(
                             child: Text(
-                              '没有找到匹配的消息',
+                              lsT(context, '没有找到匹配的消息', 'No matching messages'),
                               style: TextStyle(color: ls.textDim, fontSize: 13),
                             ),
                           )
@@ -714,8 +756,166 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
             ],
           ),
         );
-        return ls.isFx ? LsBackdrop(child: scaffold) : scaffold;
+        final wide = MediaQuery.sizeOf(context).width >= 900;
+        final Widget workspace = wide
+            ? Row(
+                children: [
+                  SizedBox(width: 300, child: _wideSidebar(context, ls)),
+                  VerticalDivider(width: 1, thickness: 1, color: ls.line),
+                  Expanded(child: scaffold),
+                ],
+              )
+            : scaffold;
+        return ls.isFx ? LsBackdrop(child: workspace) : workspace;
       },
+    );
+  }
+
+  /// Tablet / unfolded foldable layout: persistent conversation list on the
+  /// left, active chat on the right. Phones keep the single-column page.
+  Widget _wideSidebar(BuildContext context, LsColor ls) {
+    final peers = ChatStore.instance.sortedPeers;
+    return Container(
+      color: ls.surface,
+      child: SafeArea(
+        right: false,
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 14, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.forum_rounded, size: 21, color: ls.accent),
+                  const SizedBox(width: 8),
+                  Text(lsT(context, '最近会话', 'Recent chats'), style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w800)),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: ls.accentSoft, borderRadius: BorderRadius.circular(10)),
+                    child: Text('${peers.length}', style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: ls.line),
+            const SizedBox(height: 6),
+            Expanded(
+              child: peers.isEmpty
+                  ? Center(child: Text(lsT(context, '还没有会话', 'No chats yet'), style: TextStyle(color: ls.textDim, fontSize: 12.5)))
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      itemCount: peers.length,
+                      itemBuilder: (context, index) {
+                        final peer = peers[index];
+                        final selected = peer.fingerprint == _fp;
+                        final last = ChatStore.instance.lastMessageOf(peer.fingerprint);
+                        final preview = last == null
+                            ? lsT(context, '暂无消息', 'No messages yet')
+                            : last.kind == ChatMessageKind.file
+                                ? (last.fileName ?? lsT(context, '文件', 'File'))
+                                : (last.text ?? '').replaceAll('\n', ' ');
+                        final time = last == null
+                            ? ''
+                            : last.time.year == DateTime.now().year && last.time.month == DateTime.now().month && last.time.day == DateTime.now().day
+                                ? '${last.time.hour.toString().padLeft(2, '0')}:${last.time.minute.toString().padLeft(2, '0')}'
+                                : '${last.time.month}/${last.time.day}';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Semantics(
+                            button: true,
+                            selected: selected,
+                            label: peer.unread
+                                ? lsT(context, '会话 ${peer.alias}，有未读消息', 'Chat with ${peer.alias}, unread messages')
+                                : lsT(context, '会话 ${peer.alias}', 'Chat with ${peer.alias}'),
+                            child: Material(
+                              color: selected ? ls.accentSoft : Colors.transparent,
+                              borderRadius: BorderRadius.circular(13),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(13),
+                                onTap: () => _selectWidePeer(peer),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                  child: Row(
+                                    children: [
+                                      Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: 20,
+                                            backgroundColor: selected ? ls.accent : ls.accentSoft,
+                                            child: Text(
+                                              peer.alias.isNotEmpty ? peer.alias.substring(0, 1) : '?',
+                                              style: TextStyle(color: selected ? ls.bubbleOutText : ls.accent, fontSize: 14, fontWeight: FontWeight.w800),
+                                            ),
+                                          ),
+                                          if (peer.unread)
+                                            Positioned(
+                                              right: -1,
+                                              top: -1,
+                                              child: Container(
+                                                width: 9,
+                                                height: 9,
+                                                decoration: BoxDecoration(color: const Color(0xFFEF4444), shape: BoxShape.circle, border: Border.all(color: ls.surface, width: 1.5)),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    peer.alias,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: selected || peer.unread ? FontWeight.w700 : FontWeight.w600),
+                                                  ),
+                                                ),
+                                                if (time.isNotEmpty) ...[
+                                                  const SizedBox(width: 4),
+                                                  Text(time, style: TextStyle(color: ls.textDim, fontSize: 10)),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              preview.isEmpty ? lsT(context, '空消息', 'Empty message') : preview,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: peer.unread ? ls.text : ls.textDim, fontSize: 11.5, fontWeight: peer.unread ? FontWeight.w600 : FontWeight.w400),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 16, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.touch_app_rounded, size: 14, color: ls.textDim),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(lsT(context, '选择会话，在右侧继续查看与发送', 'Choose a chat to view and send on the right'), style: TextStyle(color: ls.textDim, fontSize: 10.5))),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -725,11 +925,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       builder: (ctx) => AlertDialog(
         backgroundColor: ls.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ls.rLg)),
-        title: Text('清空会话', style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700)),
-        content: Text('将删除本设备在本机的所有聊天记录，且不可恢复。', style: TextStyle(color: ls.textDim, fontSize: 13, height: 1.5)),
+        title: Text(lsT(ctx, '清空会话', 'Clear chat'), style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700)),
+        content: Text(lsT(ctx, '将删除本设备在本机的所有聊天记录，且不可恢复。', 'All messages in this chat will be permanently removed from this device.'), style: TextStyle(color: ls.textDim, fontSize: 13, height: 1.5)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text('取消', style: TextStyle(color: ls.textDim))),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('清空', style: TextStyle(color: Color(0xFFEF4444)))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: ls.textDim))),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(lsT(ctx, '清空', 'Clear'), style: const TextStyle(color: Color(0xFFEF4444)))),
         ],
       ),
     );
@@ -815,12 +1015,12 @@ class _Header extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: '搜索聊天',
+            tooltip: lsT(context, '搜索聊天', 'Search chat'),
             onPressed: onSearch,
             icon: Icon(Icons.search_rounded, color: ls.isNeon ? ls.accent : ls.textDim),
           ),
           PopupMenuButton<String>(
-            tooltip: '聊天操作',
+            tooltip: lsT(context, '聊天操作', 'Chat actions'),
             icon: Icon(Icons.more_horiz_rounded, color: ls.isNeon ? ls.accent : ls.textDim),
             color: ls.isNeon ? const Color(0xFF0A1122) : ls.surface,
             shape: RoundedRectangleBorder(
@@ -842,7 +1042,7 @@ class _Header extends StatelessWidget {
                 child: Row(children: [
                   Icon(Icons.search_rounded, size: 18, color: ls.textDim),
                   const SizedBox(width: 10),
-                  Text('搜索聊天', style: TextStyle(color: ls.text, fontSize: 13.5)),
+                  Text(lsT(context, '搜索聊天', 'Search chat'), style: TextStyle(color: ls.text, fontSize: 13.5)),
                 ]),
               ),
               PopupMenuItem(
@@ -850,11 +1050,11 @@ class _Header extends StatelessWidget {
                 child: Row(children: [
                   Icon(Icons.checklist_rounded, size: 18, color: ls.textDim),
                   const SizedBox(width: 10),
-                  Text('多选消息', style: TextStyle(color: ls.text, fontSize: 13.5)),
+                  Text(lsT(context, '多选消息', 'Select messages'), style: TextStyle(color: ls.text, fontSize: 13.5)),
                 ]),
               ),
               const PopupMenuDivider(height: 8),
-              PopupMenuItem(value: 'clear', child: Text('清空会话', style: TextStyle(color: ls.text, fontSize: 13.5))),
+              PopupMenuItem(value: 'clear', child: Text(lsT(context, '清空会话', 'Clear chat'), style: TextStyle(color: ls.text, fontSize: 13.5))),
             ],
           ),
         ],
@@ -906,10 +1106,14 @@ class _EmptyHint extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            Text('和 $alias 的会话', style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600)),
+            Text(lsT(context, '和 $alias 的会话', 'Chat with $alias'), style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             Text(
-              '文字会以 txt 经局域网直传，对方用 LanShare / LocalSend 都能收到。',
+              lsT(
+                context,
+                '文字会以 txt 经局域网直传，对方用 LanShare / LocalSend 都能收到。',
+                'Messages are sent directly over the LAN. LanShare and LocalSend on the other device can receive them.',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: ls.textDim, fontSize: 12.5, height: 1.6),
             ),
@@ -1197,7 +1401,9 @@ class _Bubble extends StatelessWidget {
                               LsProgress(value: incomingProgress, height: 5),
                               const SizedBox(height: 3),
                               Text(
-                                incomingProgress <= 0 ? '正在接收…' : '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%',
+                                incomingProgress <= 0
+                                    ? lsT(context, '正在接收…', 'Receiving…')
+                                    : lsT(context, '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%', 'Receiving ${(incomingProgress * 100).clamp(0, 100).round()}%'),
                                 style: TextStyle(
                                   color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,
@@ -1208,7 +1414,9 @@ class _Bubble extends StatelessWidget {
                               LsProgress(value: outgoingProgress, height: 5),
                               const SizedBox(height: 3),
                               Text(
-                                outgoingProgress <= 0 ? '正在发送…' : '正在发送 ${(outgoingProgress * 100).clamp(0, 100).round()}%',
+                                outgoingProgress <= 0
+                                    ? lsT(context, '正在发送…', 'Sending…')
+                                    : lsT(context, '正在发送 ${(outgoingProgress * 100).clamp(0, 100).round()}%', 'Sending ${(outgoingProgress * 100).clamp(0, 100).round()}%'),
                                 style: TextStyle(
                                   color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,
@@ -1222,7 +1430,7 @@ class _Bubble extends StatelessWidget {
                           if (!out && message.status == ChatMessageStatus.failed) ...[
                             const SizedBox(height: 4),
                             Text(
-                              '未完成（对方取消了发送或连接中断）',
+                              lsT(context, '未完成（对方取消了发送或连接中断）', 'Incomplete (sender canceled or connection was interrupted)'),
                               style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
                             ),
                           ],
@@ -1243,7 +1451,7 @@ class _Bubble extends StatelessWidget {
         alignment: out ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.74),
+        constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.74).clamp(220.0, 560.0)),
         padding: EdgeInsets.fromLTRB(ls.isPixel ? 12 : 14, ls.isPixel ? 9 : 10, ls.isPixel ? 12 : 14, 8),
         decoration: BoxDecoration(
           gradient: bubbleGradient,
@@ -1288,12 +1496,12 @@ class _Bubble extends StatelessWidget {
                 if (out) ...[
                   const SizedBox(width: 5),
                   if (message.status == ChatMessageStatus.failed)
-                    _MetaAction(label: '重试', icon: Icons.refresh_rounded, color: outFg, onTap: onRetry)
+                    _MetaAction(label: lsT(context, '重试', 'Retry'), icon: Icons.refresh_rounded, color: outFg, onTap: onRetry)
                   else ...[
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: _statusIcon(message.status, outFg)),
                     const SizedBox(width: 3),
                     Text(
-                      message.status == ChatMessageStatus.done ? '已发送' : '发送中',
+                      message.status == ChatMessageStatus.done ? lsT(context, '已发送', 'Sent') : lsT(context, '发送中', 'Sending'),
                       style: TextStyle(color: outFg.withValues(alpha: 0.9), fontSize: 10.5, height: 1.2),
                     ),
                   ],
@@ -1301,7 +1509,7 @@ class _Bubble extends StatelessWidget {
                 if (message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file && message.localPath != null) ...[
                   const SizedBox(width: 6),
                   _MetaAction(
-                    label: '打开',
+                    label: lsT(context, '打开', 'Open'),
                     icon: Icons.open_in_new_rounded,
                     color: out ? outFg : ls.text,
                     onTap: onOpen,
@@ -1309,7 +1517,7 @@ class _Bubble extends StatelessWidget {
                 ] else if (!out && message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file) ...[
                   const SizedBox(width: 6),
                   Text(
-                    '已保存',
+                    lsT(context, '已保存', 'Saved'),
                     style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
                   ),
                 ],
@@ -1582,7 +1790,7 @@ class _Composer extends StatelessWidget {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   disabledBorder: InputBorder.none,
-                  hintText: enabled ? '发送消息…' : '设备不在线',
+            hintText: enabled ? lsT(context, '发送消息…', 'Send a message…') : lsT(context, '设备不在线', 'Device offline'),
                   hintStyle: TextStyle(color: ls.textDim, fontSize: ls.isPixel ? 12.5 : 14),
                   contentPadding: const EdgeInsets.symmetric(vertical: 11),
                 ),
