@@ -6,13 +6,11 @@
 - **安卓端**：Flutter（基于 [LocalSend](https://github.com/localsend/localsend) 1.19.1 二次开发，`com.lansend.app`）
 - **协议**：LocalSend Protocol v2 / v2.2 兼容（HTTPS 自签证书 + UDP 组播发现，端口 53317）
 
-![LanSend](docs/banner.jpg)
-
 ## 预览
 
-| 同一 Wi-Fi 下点对点直传，不经过服务器 | 把文件塞进聊天记录，文字和文件混排 |
+| 深色 · 会话页（含传输任务坞） | 浅色 · 设备即会话，点开就聊 |
 | --- | --- |
-| ![直连](docs/feature-direct.jpg) | ![聊天式收发](docs/feature-chat.jpg) |
+| <img src="docs/ui-android-dark.jpg" width="320" /> | <img src="docs/ui-android-light.jpg" width="320" /> |
 
 ## 下载
 
