@@ -1,26 +1,64 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_isolates/model/device.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-enum MultiSendStatus { waiting, sending, done, failed, canceled }
+enum MultiSendStatus { waiting, sending, done, failed, canceled, interrupted }
 
 class MultiSendTask {
   final String id;
-  final Device target;
+  final Device? target;
   final List<CrossFile> files;
   final DateTime createdAt;
+  final String? _aliasOverride;
+  final int? _fileCountOverride;
+  final int? _totalBytesOverride;
   MultiSendStatus status = MultiSendStatus.waiting;
   String? error;
   String? sessionId;
 
-  MultiSendTask({required this.id, required this.target, required this.files, required this.createdAt});
+  MultiSendTask({required this.id, required Device this.target, required this.files, required this.createdAt})
+      : _aliasOverride = null,
+        _fileCountOverride = null,
+        _totalBytesOverride = null;
 
-  String get targetAlias => target.alias.isNotEmpty ? target.alias : (target.deviceModel ?? '未知设备');
+  MultiSendTask.history({
+    required this.id,
+    required String alias,
+    required int fileCount,
+    required int totalBytes,
+    required this.createdAt,
+    required this.status,
+    this.error,
+    this.sessionId,
+  })  : target = null,
+        files = const [],
+        _aliasOverride = alias,
+        _fileCountOverride = fileCount,
+        _totalBytesOverride = totalBytes;
 
-  int get totalBytes => files.fold(0, (sum, f) => sum + f.size);
+  bool get isHistory => target == null;
+
+  String get targetAlias => _aliasOverride ?? (target!.alias.isNotEmpty ? target!.alias : (target!.deviceModel ?? '未知设备'));
+
+  int get fileCount => _fileCountOverride ?? files.length;
+
+  int get totalBytes => _totalBytesOverride ?? files.fold(0, (sum, f) => sum + f.size);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'alias': targetAlias,
+        'fileCount': fileCount,
+        'totalBytes': totalBytes,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'status': status.name,
+        'error': error,
+        'sessionId': sessionId,
+      };
 }
 
 /// Lightweight sequential fan-out queue on top of the existing local-send
@@ -31,12 +69,78 @@ class MultiSendQueue extends ChangeNotifier {
   static final MultiSendQueue instance = MultiSendQueue._();
 
   final List<MultiSendTask> tasks = [];
+  static const _historyKey = 'lanshare.multiSendHistory.v1';
   SendNotifier? _sender;
   bool _running = false;
+  int _active = 0;
+
+  /// How many targets may upload at the same time. Each target still owns a
+  /// separate session, so pausing/canceling one never touches another.
+  int maxConcurrency = 2;
+
+  void setMaxConcurrency(int value) {
+    maxConcurrency = value.clamp(1, 3);
+    notifyListeners();
+    unawaited(_persist());
+    unawaited(_drain());
+  }
 
   bool get hasActive => tasks.any((t) => t.status == MultiSendStatus.waiting || t.status == MultiSendStatus.sending);
 
   int get activeCount => tasks.where((t) => t.status == MultiSendStatus.waiting || t.status == MultiSendStatus.sending).length;
+
+  /// Restores task receipts from the previous process. Tasks that were still
+  /// queued/sending when the process died are never shown as running or
+  /// silently restarted: they become explicit `interrupted` receipts.
+  Future<void> restoreHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_historyKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      maxConcurrency = ((decoded['concurrency'] as num?)?.toInt() ?? 2).clamp(1, 3);
+      final saved = (decoded['tasks'] as List? ?? const []).whereType<Map>();
+      for (final item in saved) {
+        var status = MultiSendStatus.values.firstWhere(
+          (s) => s.name == item['status'],
+          orElse: () => MultiSendStatus.failed,
+        );
+        var error = item['error'] as String?;
+        if (status == MultiSendStatus.waiting || status == MultiSendStatus.sending) {
+          status = MultiSendStatus.interrupted;
+          error = '应用上次退出时任务尚未完成';
+        }
+        tasks.add(
+          MultiSendTask.history(
+            id: item['id'] as String,
+            alias: item['alias'] as String? ?? '未知设备',
+            fileCount: (item['fileCount'] as num?)?.toInt() ?? 0,
+            totalBytes: (item['totalBytes'] as num?)?.toInt() ?? 0,
+            createdAt: DateTime.fromMillisecondsSinceEpoch((item['createdAt'] as num?)?.toInt() ?? 0),
+            status: status,
+            error: error,
+            sessionId: item['sessionId'] as String?,
+          ),
+        );
+      }
+      notifyListeners();
+    } catch (_) {
+      // Corrupt history must never block app startup or new transfers.
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final data = {
+        'concurrency': maxConcurrency,
+        'tasks': tasks.map((t) => t.toJson()).toList(growable: false),
+      };
+      await prefs.setString(_historyKey, jsonEncode(data));
+    } catch (_) {
+      // Task history is diagnostic; delivery state stays authoritative in memory.
+    }
+  }
 
   Future<void> enqueue({
     required SendNotifier sender,
@@ -58,6 +162,7 @@ class MultiSendQueue extends ChangeNotifier {
       );
     }
     notifyListeners();
+    unawaited(_persist());
     await _drain();
   }
 
@@ -66,15 +171,30 @@ class MultiSendQueue extends ChangeNotifier {
     _running = true;
     try {
       while (true) {
-        MultiSendTask? next;
-        for (final task in tasks) {
-          if (task.status == MultiSendStatus.waiting) {
-            next = task;
-            break;
+        while (_active < maxConcurrency) {
+          MultiSendTask? next;
+          for (final task in tasks) {
+            if (task.status == MultiSendStatus.waiting) {
+              next = task;
+              break;
+            }
           }
+          if (next == null) break;
+          _active++;
+          unawaited(
+            _run(next).whenComplete(() {
+              _active--;
+              notifyListeners();
+            }),
+          );
         }
-        if (next == null) break;
-        await _run(next);
+        if (_active == 0) {
+          if (tasks.any((t) => t.status == MultiSendStatus.waiting)) continue;
+          break;
+        }
+        // Wake periodically so retries and changed concurrency are picked up
+        // without polling UI frames or spawning a worker per target.
+        await Future<void>.delayed(const Duration(milliseconds: 25));
       }
     } finally {
       _running = false;
@@ -90,7 +210,7 @@ class MultiSendQueue extends ChangeNotifier {
     notifyListeners();
     try {
       await sender.startSession(
-        target: task.target,
+        target: task.target!,
         files: task.files,
         background: true,
         requestedSessionId: task.sessionId,
@@ -110,6 +230,7 @@ class MultiSendQueue extends ChangeNotifier {
       }
     }
     notifyListeners();
+    unawaited(_persist());
   }
 
   void cancel(String id) {
@@ -124,6 +245,7 @@ class MultiSendQueue extends ChangeNotifier {
         return;
       }
       notifyListeners();
+      unawaited(_persist());
       return;
     }
   }
@@ -131,18 +253,20 @@ class MultiSendQueue extends ChangeNotifier {
   void retry(String id) {
     for (final task in tasks) {
       if (task.id != id) continue;
-      if (task.status != MultiSendStatus.failed) return;
+      if (task.status != MultiSendStatus.failed || task.isHistory) return;
       task.status = MultiSendStatus.waiting;
       task.error = null;
       task.sessionId = null;
       notifyListeners();
+      unawaited(_persist());
       unawaited(_drain());
       return;
     }
   }
 
   void clearFinished() {
-    tasks.removeWhere((t) => t.status == MultiSendStatus.done || t.status == MultiSendStatus.failed || t.status == MultiSendStatus.canceled);
+    tasks.removeWhere((t) => t.status == MultiSendStatus.done || t.status == MultiSendStatus.failed || t.status == MultiSendStatus.canceled || t.status == MultiSendStatus.interrupted);
     notifyListeners();
+    unawaited(_persist());
   }
 }

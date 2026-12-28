@@ -271,10 +271,33 @@ class TaskCenterPage extends StatelessWidget {
         foregroundColor: ls.text,
         title: Text(lsT(context, '任务中心', 'Task center'), style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [
+          PopupMenuButton<int>(
+            tooltip: lsT(context, '同时发送数量', 'Concurrent sends'),
+            initialValue: MultiSendQueue.instance.maxConcurrency,
+            onSelected: MultiSendQueue.instance.setMaxConcurrency,
+            icon: Icon(Icons.tune_rounded, color: ls.text),
+            itemBuilder: (_) => [
+              for (final n in [1, 2, 3])
+                PopupMenuItem(
+                  value: n,
+                  child: Row(
+                    children: [
+                      Icon(
+                        MultiSendQueue.instance.maxConcurrency == n ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: MultiSendQueue.instance.maxConcurrency == n ? ls.accent : ls.textDim,
+                      ),
+                      const SizedBox(width: 9),
+                      Text(lsT(context, '同时发送到 $n 台', '$n target${n == 1 ? '' : 's'} at once'), style: TextStyle(color: ls.text, fontSize: 13)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
           AnimatedBuilder(
             animation: MultiSendQueue.instance,
             builder: (_, __) {
-              final hasFinished = MultiSendQueue.instance.tasks.any((t) => t.status == MultiSendStatus.done || t.status == MultiSendStatus.failed || t.status == MultiSendStatus.canceled);
+              final hasFinished = MultiSendQueue.instance.tasks.any((t) => t.status == MultiSendStatus.done || t.status == MultiSendStatus.failed || t.status == MultiSendStatus.canceled || t.status == MultiSendStatus.interrupted);
               return IconButton(
                 tooltip: lsT(context, '清除已结束任务', 'Clear finished tasks'),
                 onPressed: hasFinished ? MultiSendQueue.instance.clearFinished : null,
@@ -326,13 +349,13 @@ class TaskCenterPage extends StatelessWidget {
                               children: [
                                 Text(task.targetAlias, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 2),
-                                Text(lsT(context, '${task.files.length} 个文件 · ${_formatBytes(task.totalBytes)}', '${task.files.length} files · ${_formatBytes(task.totalBytes)}'), style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                                Text(lsT(context, '${task.fileCount} 个文件 · ${_formatBytes(task.totalBytes)}', '${task.fileCount} files · ${_formatBytes(task.totalBytes)}'), style: TextStyle(color: ls.textDim, fontSize: 11.5)),
                               ],
                             ),
                           ),
                           if (canCancel)
                             TextButton(onPressed: () => MultiSendQueue.instance.cancel(task.id), child: Text(lsT(context, '取消', 'Cancel'), style: TextStyle(color: ls.textDim, fontSize: 12)))
-                          else if (task.status == MultiSendStatus.failed)
+                          else if (task.status == MultiSendStatus.failed && !task.isHistory)
                             TextButton(onPressed: () => MultiSendQueue.instance.retry(task.id), child: Text(lsT(context, '重试', 'Retry'), style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
                         ],
                       ),
@@ -395,6 +418,8 @@ class TaskCenterPage extends StatelessWidget {
         return (lsT(context, '发送失败', 'Send failed'), ls.isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626));
       case MultiSendStatus.canceled:
         return (lsT(context, '已取消', 'Canceled'), ls.textDim);
+      case MultiSendStatus.interrupted:
+        return (lsT(context, '已中断 · 应用上次退出时未完成', 'Interrupted · app exited before completion'), ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309));
     }
   }
 }

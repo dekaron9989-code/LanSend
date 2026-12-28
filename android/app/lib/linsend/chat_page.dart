@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_l10n.dart';
+import 'package:localsend_app/linsend/ls_personalization.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
@@ -60,6 +63,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   String _query = '';
   final Set<String> _selected = {};
   DateTime _lastToggleAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _showCompletion = false;
+  Timer? _completionTimer;
 
   String get _fp => _peer.fingerprint;
 
@@ -118,6 +123,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   @override
   void dispose() {
     ChatStore.instance.removeListener(_onStoreChanged);
+    _completionTimer?.cancel();
     _controller.dispose();
     _searchController.dispose();
     _scroll.dispose();
@@ -429,6 +435,20 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     _activeSendSessionId = null;
     if (!mounted) return;
     setState(() => _sending = false);
+    if (LsPersonalizationScope.of(context).haptics) {
+      if (ok) {
+        HapticFeedback.lightImpact();
+      } else {
+        HapticFeedback.mediumImpact();
+      }
+    }
+    if (ok) {
+      _completionTimer?.cancel();
+      setState(() => _showCompletion = true);
+      _completionTimer = Timer(const Duration(milliseconds: 720), () {
+        if (mounted) setState(() => _showCompletion = false);
+      });
+    }
     if (!ok) showLsToast(context, '发送失败，点消息右侧红色感叹号可重发', error: true);
     _afterAdd();
   }
@@ -540,8 +560,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 .toList();
         final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0).toDouble();
         final headerHeight = 64.0 + (textScale - 1.0) * 24.0;
+        final personal = LsPersonalizationScope.of(context);
+        final wallpaper = personal.wallpaperPath == null ? null : File(personal.wallpaperPath!);
+        final hasWallpaper = wallpaper != null && wallpaper.existsSync();
         final Widget scaffold = Scaffold(
-          backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
+          backgroundColor: hasWallpaper || ls.isFx ? Colors.transparent : ls.bg,
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(headerHeight),
             child: _Header(
@@ -560,7 +583,17 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
               },
             ),
           ),
-          body: Column(
+          body: DecoratedBox(
+            decoration: hasWallpaper
+                ? BoxDecoration(
+                    image: DecorationImage(
+                      image: ResizeImage(FileImage(wallpaper), width: 1080),
+                      fit: BoxFit.cover,
+                      opacity: personal.wallpaperOpacity.clamp(0.0, 1.0),
+                    ),
+                  )
+                : const BoxDecoration(),
+            child: Column(
             children: [
               if (!_online)
                 Container(
@@ -755,6 +788,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 ),
             ],
           ),
+            ),
         );
         final wide = MediaQuery.sizeOf(context).width >= 900;
         final Widget workspace = wide
@@ -766,7 +800,19 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 ],
               )
             : scaffold;
-        return ls.isFx ? LsBackdrop(child: workspace) : workspace;
+        final base = ls.isFx ? LsBackdrop(child: workspace) : workspace;
+        final motion = LsPersonalizationScope.of(context).motionLevel;
+        if (!_showCompletion || motion == LsMotionLevel.off) return base;
+        return Stack(
+          children: [
+            base,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _CompletionBurst(ls: ls, full: motion == LsMotionLevel.full, label: lsT(context, '已送达', 'Delivered')),
+              ),
+            ),
+          ],
+        );
       },
     );
   }
@@ -1285,12 +1331,22 @@ class _Bubble extends StatelessWidget {
       }
     }
 
-    final radius = BorderRadius.only(
-      topLeft: rMain,
-      topRight: rMain,
-      bottomLeft: out ? rMain : rTail,
-      bottomRight: out ? rTail : rMain,
-    );
+    final bubbleStyle = LsPersonalizationScope.of(context).bubbleStyle;
+    final radius = switch (bubbleStyle) {
+      LsBubbleStyle.theme => BorderRadius.only(
+          topLeft: rMain,
+          topRight: rMain,
+          bottomLeft: out ? rMain : rTail,
+          bottomRight: out ? rTail : rMain,
+        ),
+      LsBubbleStyle.rounded => BorderRadius.circular(22),
+      LsBubbleStyle.compact => BorderRadius.circular(10),
+      LsBubbleStyle.classic => BorderRadius.circular(3),
+    };
+    if (bubbleStyle != LsBubbleStyle.theme) {
+      borderColor = ls.line;
+      borderWidth = 1;
+    }
 
     final isHardInk = ls.isPixel || ls.isHolo;
     final fileFg = out ? outFg : (isHardInk ? const Color(0xFF17142B) : ls.accent);
@@ -1562,6 +1618,126 @@ class _Bubble extends StatelessWidget {
   }
 
   static String _hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+}
+
+class _CompletionBurst extends StatefulWidget {
+  final LsColor ls;
+  final bool full;
+  final String label;
+  const _CompletionBurst({required this.ls, required this.full, required this.label});
+  @override
+  State<_CompletionBurst> createState() => _CompletionBurstState();
+}
+
+class _CompletionBurstState extends State<_CompletionBurst> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 680))..forward();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = widget.ls;
+    final colors = [ls.accent, ...ls.bubbleOut, if (ls.isPixel) LsColor.pixelYellow, if (ls.isNeon) LsColor.neonMagenta, if (ls.isHolo) const Color(0xFFFF8FD0)];
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = Curves.easeOutCubic.transform(_controller.value);
+        final fade = (1 - _controller.value).clamp(0.0, 1.0);
+        return Center(
+          child: Opacity(
+            opacity: fade,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 128,
+                  height: 128,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _BurstPainter(progress: t, colors: colors, full: widget.full, pixel: ls.isPixel, dark: ls.isDark),
+                        ),
+                      ),
+                      Transform.scale(
+                        scale: 0.72 + 0.28 * t,
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: ls.surface,
+                            shape: ls.isPixel || ls.isNeon ? BoxShape.rectangle : BoxShape.circle,
+                            borderRadius: ls.isPixel || ls.isNeon ? BorderRadius.circular(ls.isPixel ? 5 : 12) : null,
+                            border: Border.all(color: ls.accent, width: ls.isPixel ? 2.2 : 1.8),
+                            boxShadow: [BoxShadow(color: ls.accent.withValues(alpha: 0.26), blurRadius: 20, offset: const Offset(0, 6))],
+                          ),
+                          child: Icon(Icons.done_rounded, size: 30, color: ls.accent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(color: ls.surface, borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 14), border: Border.all(color: ls.accent.withValues(alpha: 0.55))),
+                  child: Text(widget.label, style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w800, fontFamily: ls.isPixel ? kLsPixelFont : null)),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BurstPainter extends CustomPainter {
+  final double progress;
+  final List<Color> colors;
+  final bool full;
+  final bool pixel;
+  final bool dark;
+  const _BurstPainter({required this.progress, required this.colors, required this.full, required this.pixel, required this.dark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final ring = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = pixel ? 3 : 2
+      ..color = colors.first.withValues(alpha: (1 - progress) * 0.75);
+    canvas.drawCircle(c, 22 + 38 * progress, ring);
+    if (!full) return;
+    final count = pixel ? 8 : 12;
+    for (var i = 0; i < count; i++) {
+      final angle = -math.pi / 2 + i * math.pi * 2 / count;
+      final distance = 24 + 38 * progress + (i.isEven ? 4 : 0);
+      final pos = c + Offset(math.cos(angle), math.sin(angle)) * distance;
+      final color = colors[i % colors.length].withValues(alpha: (1 - progress) * 0.95);
+      final paint = Paint()..color = color;
+      if (pixel) {
+        canvas.drawRect(Rect.fromCenter(center: pos, width: 5, height: 5), paint);
+      } else {
+        canvas.drawCircle(pos, (i % 3 == 0 ? 3.2 : 2.1) * (1 - progress * 0.4), paint);
+        if (i % 4 == 0) {
+          final cross = Paint()
+            ..color = color
+            ..strokeWidth = 1.4;
+          canvas.drawLine(pos - const Offset(4, 0), pos + const Offset(4, 0), cross);
+          canvas.drawLine(pos - const Offset(0, 4), pos + const Offset(0, 4), cross);
+        }
+      }
+    }
+    if (dark) canvas.drawCircle(c, 30 + 10 * progress, Paint()..color = colors.first.withValues(alpha: (1 - progress) * 0.10));
+  }
+
+  @override
+  bool shouldRepaint(_BurstPainter old) => old.progress != progress || old.colors != colors || old.full != full;
 }
 
 /// Text-labelled action inside a bubble's metadata row. The old failure affordance

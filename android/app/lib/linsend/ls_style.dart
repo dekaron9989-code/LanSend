@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/linsend/ls_contrast.dart';
+import 'package:localsend_app/linsend/ls_personalization.dart';
 
 /// 主题包：同一套版式，多组视觉主题。
 ///
@@ -519,8 +521,68 @@ class LsColor {
 
   static LsColor of(BuildContext context) {
     final ext = Theme.of(context).extension<LsTheme>();
-    if (ext != null) return ext.color;
-    return Theme.of(context).brightness == Brightness.dark ? dark : light;
+    final base = ext != null ? ext.color : (Theme.of(context).brightness == Brightness.dark ? dark : light);
+    final personal = LsPersonalization.instance;
+    final customAccent = personal.accent;
+    if (customAccent == null && personal.transparency == LsTransparency.solid && !personal.highContrast) return base;
+
+    final isDark = base.brightness == Brightness.dark;
+    final alpha = switch (personal.transparency) {
+      LsTransparency.solid => 1.0,
+      LsTransparency.glass => 0.86,
+      LsTransparency.frosted => 0.68,
+    };
+    var bg = base.bg.withValues(alpha: alpha);
+    var surface = base.surface.withValues(alpha: (alpha - (isDark ? 0.04 : 0.08)).clamp(0.45, 1.0));
+    var surfaceAlt = base.surfaceAlt.withValues(alpha: alpha);
+    var field = base.field.withValues(alpha: (alpha + 0.04).clamp(0.0, 1.0));
+    var line = base.line;
+    var text = base.text;
+    var textDim = base.textDim;
+    var accent = base.accent;
+    var accentSoft = base.accentSoft;
+    var bubbleIn = base.bubbleIn;
+    var bubbleOut = base.bubbleOut;
+    var bubbleOutText = base.bubbleOutText;
+
+    if (personal.highContrast) {
+      bg = (isDark ? Colors.black : Colors.white).withValues(alpha: alpha);
+      surface = (isDark ? const Color(0xFF0B0B0B) : Colors.white).withValues(alpha: (alpha + 0.06).clamp(0.0, 1.0));
+      surfaceAlt = isDark ? const Color(0xFF171717) : const Color(0xFFF1F1F1);
+      field = surface;
+      line = isDark ? const Color(0xFF8A8A8A) : const Color(0xFF555555);
+      text = isDark ? Colors.white : Colors.black;
+      textDim = isDark ? const Color(0xFFE5E5E5) : const Color(0xFF333333);
+      bubbleIn = isDark ? const Color(0xFF121212) : const Color(0xFFECECEC);
+    }
+
+    if (customAccent != null) {
+      accent = customAccent;
+      accentSoft = Color.alphaBlend(customAccent.withValues(alpha: isDark ? 0.24 : 0.14), surface);
+      final end = Color.lerp(customAccent, isDark ? Colors.black : Colors.white, 0.28)!;
+      bubbleOut = [customAccent, end];
+      // Pick black or white by WCAG contrast against both gradient endpoints.
+      final whiteScore = [customAccent, end].map((c) => contrastRatio(Colors.white.toARGB32(), c.toARGB32())).reduce((a, b) => a < b ? a : b);
+      final blackScore = [customAccent, end].map((c) => contrastRatio(Colors.black.toARGB32(), c.toARGB32())).reduce((a, b) => a < b ? a : b);
+      bubbleOutText = whiteScore >= blackScore ? Colors.white : Colors.black;
+    }
+
+    return LsColor(
+      skin: base.skin,
+      brightness: base.brightness,
+      bg: bg,
+      surface: surface,
+      surfaceAlt: surfaceAlt,
+      field: field,
+      line: line,
+      text: text,
+      textDim: textDim,
+      accent: accent,
+      accentSoft: accentSoft,
+      bubbleIn: bubbleIn,
+      bubbleOut: bubbleOut,
+      bubbleOutText: bubbleOutText,
+    );
   }
 }
 

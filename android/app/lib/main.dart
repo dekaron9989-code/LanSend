@@ -6,6 +6,8 @@ import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/linsend/app_info.dart';
 import 'package:localsend_app/linsend/ls_notification_actions.dart';
+import 'package:localsend_app/linsend/ls_personalization.dart';
+import 'package:localsend_app/linsend/multi_send_queue.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_skin_provider.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
@@ -42,13 +44,18 @@ Future<void> main(List<String> args) async {
   }
 
   await AppBuildInfo.load();
+  await LsPersonalization.instance.load();
+  await MultiSendQueue.instance.restoreHistory();
   TransferNotificationActions.init(container);
   runApp(
     RefenaScope.withContainer(
       container: container,
-      child: SDTFScope(
-        child: TranslationProvider(
-          child: const LocalSendApp(),
+      child: LsPersonalizationScope(
+        notifier: LsPersonalization.instance,
+        child: SDTFScope(
+          child: TranslationProvider(
+            child: const LocalSendApp(),
+          ),
         ),
       ),
     ),

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_l10n.dart';
+import 'package:localsend_app/linsend/ls_personalization.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 
 /// LanShare 设计系统（HeroUI 设计语言的 Flutter 实现）
@@ -124,7 +125,7 @@ class LsCard extends StatelessWidget {
 
   const LsCard({
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(14),
     this.margin,
     this.onTap,
     this.color,
@@ -134,13 +135,23 @@ class LsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
+    final personal = LsPersonalizationScope.of(context);
+    final raw = padding.resolve(Directionality.of(context));
+    final effectivePadding = personal.compactDensity
+        ? EdgeInsets.fromLTRB(
+            (raw.left - 3).clamp(8, double.infinity),
+            (raw.top - 3).clamp(8, double.infinity),
+            (raw.right - 3).clamp(8, double.infinity),
+            (raw.bottom - 3).clamp(8, double.infinity),
+          )
+        : padding;
     Widget content;
 
     if (ls.isAurora && color == null) {
       // 极光玻璃：渐变描边 + 半透明白 + 柔和紫影
       content = Container(
         margin: margin,
-        padding: padding,
+        padding: effectivePadding,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(ls.cardRadius),
           gradient: const LinearGradient(
@@ -156,7 +167,7 @@ class LsCard extends StatelessWidget {
     } else if (ls.isPixel || ls.isHolo) {
       content = Container(
         margin: margin,
-        padding: padding,
+        padding: effectivePadding,
         decoration: BoxDecoration(
           color: color ?? ls.surface,
           borderRadius: BorderRadius.circular(ls.cardRadius),
@@ -171,7 +182,7 @@ class LsCard extends StatelessWidget {
         child: Stack(
           children: [
             Container(
-              padding: padding,
+              padding: effectivePadding,
               decoration: BoxDecoration(
                 color: color ?? ls.surface.withValues(alpha: 0.93),
                 borderRadius: BorderRadius.circular(ls.cardRadius),
@@ -191,7 +202,7 @@ class LsCard extends StatelessWidget {
     } else {
       content = Container(
         margin: margin,
-        padding: padding,
+        padding: effectivePadding,
         decoration: BoxDecoration(
           color: color ?? ls.surface,
           borderRadius: BorderRadius.circular(Ls.rLg),
@@ -632,18 +643,19 @@ class LsSwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
+    final compact = LsPersonalizationScope.of(context).compactDensity;
     final active = ls.isPixel ? LsColor.pixelBlue : ls.isHolo ? LsColor.holoInk : ls.isNeon ? LsColor.neonCyan : ls.accent;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onChanged == null ? null : () => onChanged!(!value),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
         child: Row(
           children: [
             if (icon != null) ...[
               Container(
-                width: 34,
-                height: 34,
+                width: 32,
+                height: 32,
                 decoration: BoxDecoration(
                   color: ls.isPixel ? LsColor.pixelYellow : ls.isNeon ? ls.accent.withValues(alpha: 0.10) : ls.accentSoft,
                   borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 6 : ls.isHolo ? 10 : ls.isAurora ? 12 : 10),
@@ -655,9 +667,9 @@ class LsSwitchRow extends StatelessWidget {
                               ? Border.all(color: ls.accent.withValues(alpha: 0.40), width: 1)
                               : null,
                 ),
-                child: Icon(icon, size: 18, color: ls.isPixel ? LsColor.pixelInk : ls.isNeon ? ls.accent : ls.isHolo ? LsColor.holoInk : ls.accent),
+                child: Icon(icon, size: 17, color: ls.isPixel ? LsColor.pixelInk : ls.isNeon ? ls.accent : ls.isHolo ? LsColor.holoInk : ls.accent),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
             ],
             Expanded(
               child: Column(
@@ -701,6 +713,7 @@ class LsSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
+    final compact = LsPersonalizationScope.of(context).compactDensity;
     Widget titleWidget;
     if (ls.isPixel) {
       titleWidget = Row(
@@ -741,7 +754,7 @@ class LsSectionHeader extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Ls.pagePad, 18, Ls.pagePad, 8),
+      padding: EdgeInsets.fromLTRB(Ls.pagePad, compact ? 10 : 14, Ls.pagePad, compact ? 4 : 6),
       child: Row(
         children: [
           Expanded(child: titleWidget),
@@ -1100,6 +1113,7 @@ class LsListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
+    final compact = LsPersonalizationScope.of(context).compactDensity;
     final c = iconColor ?? ls.accent;
     Color boxBg = c.withValues(alpha: 0.12);
     Color iconC = c;
@@ -1133,12 +1147,12 @@ class LsListTile extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: EdgeInsets.symmetric(vertical: compact ? 6 : 8),
         child: Row(
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: boxBg,
                 borderRadius: BorderRadius.circular(radius),
@@ -1147,7 +1161,7 @@ class LsListTile extends StatelessWidget {
               ),
               child: Icon(icon, size: 18, color: iconC),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

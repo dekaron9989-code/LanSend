@@ -123,10 +123,15 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 关闭窗口 = 收进托盘，真正退出走托盘菜单
+            // Closing the window must always terminate the app. Hiding to the tray
+            // made the close button appear to do nothing (or merely leave a tray
+            // process behind). Hide immediately for visual feedback, then flush
+            // state off the UI thread and exit with a hard watchdog fallback.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                debug_log("window close requested");
+                request_exit(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -230,7 +235,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             debug_log(&format!("tray menu: {}", event.id.as_ref()));
             match event.id.as_ref() {
                 "show" => show_main(app),
-                "quit" => flush_and_exit(app),
+                "quit" => request_exit(app),
                 _ => {}
             }
         })
@@ -264,6 +269,67 @@ pub(crate) fn flush_and_exit(app: &AppHandle) {
         });
     }
     app.exit(0);
+}
+
+static EXIT_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn begin_exit(flag: &std::sync::atomic::AtomicBool) -> bool {
+    flag.compare_exchange(
+        false,
+        true,
+        std::sync::atomic::Ordering::SeqCst,
+        std::sync::atomic::Ordering::SeqCst,
+    )
+    .is_ok()
+}
+
+/// Non-blocking, idempotent exit used by the window close button and tray Quit.
+/// State flushing runs off the event-loop thread with a bounded wait; a hard
+/// process watchdog guarantees the app cannot remain hidden with no way to exit.
+fn request_exit(app: &AppHandle) {
+    if !begin_exit(&EXIT_STARTED) {
+        debug_log("exit already in progress");
+        return;
+    }
+    debug_log("exit requested");
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        tauri::async_runtime::block_on(async move {
+            if let Some(state) = handle.try_state::<Arc<AppState>>() {
+                let st = state.inner().clone();
+                let saved = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    async {
+                        st.save_settings().await;
+                        st.save_history_now().await;
+                        st.save_devices_now().await;
+                    },
+                )
+                .await;
+                debug_log(if saved.is_ok() { "exit state saved" } else { "exit save timed out" });
+            }
+            debug_log("exit now");
+            handle.exit(0);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            // If the runtime is stuck in a native teardown callback, do not leave
+            // a hidden process behind. State was already flushed above.
+            debug_log("exit watchdog fired");
+            std::process::exit(0);
+        });
+    });
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+
+    #[test]
+    fn exit_transition_only_starts_once() {
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        assert!(begin_exit(&flag));
+        assert!(!begin_exit(&flag));
+        assert!(!begin_exit(&flag));
+    }
 }
 
 fn show_main(app: &AppHandle) {
