@@ -347,6 +347,27 @@ class IsolateHttpUploadCancelAction extends ReduxAction<IsolateController, Paren
   }
 }
 
+/// Pauses or resumes chunks of one running upload without closing its HTTP
+/// request. Safe to dispatch repeatedly; the Rust gate is idempotent.
+class IsolateHttpUploadPauseAction extends ReduxAction<IsolateController, ParentIsolateState> {
+  final int taskId;
+  final bool paused;
+  IsolateHttpUploadPauseAction({required this.taskId, required this.paused});
+
+  @override
+  ParentIsolateState reduce() {
+    final connection = state.httpUpload;
+    if (connection == null) return state;
+    connection.sendToIsolate(
+      SendToIsolateData(
+        syncState: null,
+        data: IsolateTask(data: HttpUploadPauseTask(taskId: taskId, paused: paused)),
+      ),
+    );
+    return state;
+  }
+}
+
 /// Starts the HTTP server and returns the stream of server events.
 /// The stream ends when the server is stopped via [IsolateHttpServerStopAction].
 class IsolateHttpServerStartAction extends ReduxActionWithResult<IsolateController, ParentIsolateState, Stream<HttpServerEvent>> {

@@ -114,7 +114,15 @@ impl RsHttpClient {
             let content = resolve_file_content(binary, path, file_descriptor)?;
             let last_emit = std::cell::Cell::new(None::<std::time::Instant>);
             let progress_sink = sink.clone();
+            let paused = cancel_token.paused.clone();
+            let cancel_gate = cancel_token.inner.clone();
             let progress = move |sent| {
+                // Backpressure gate: hold the chunk before it enters reqwest.
+                // The request stays open and the receiver sees a continuous
+                // upload. Cancellation always wins over a paused transfer.
+                while paused.load(std::sync::atomic::Ordering::Acquire) && !cancel_gate.is_cancelled() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
                 let now = std::time::Instant::now();
                 let is_final = sent >= content_length;
                 if !is_final {

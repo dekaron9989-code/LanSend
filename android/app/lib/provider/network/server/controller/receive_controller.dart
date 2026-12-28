@@ -195,6 +195,17 @@ class ReceiveController {
       return;
     }
 
+    if (checkPlatform([TargetPlatform.android])) {
+      final waiting = server.getState().session;
+      if (waiting != null && waiting.status == SessionStatus.waiting && !waiting.isMessageRequest) {
+        TransferNotification.showRequest(
+          sessionId: waiting.sessionId,
+          title: '收到文件请求',
+          text: '${waiting.senderAlias} · ${waiting.files.length} 个文件，点击通知可接受或拒绝',
+        );
+      }
+    }
+
     if (checkPlatformHasTray() && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
       await showFromTray();
     }

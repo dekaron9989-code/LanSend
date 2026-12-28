@@ -13,6 +13,7 @@ class TransferNotification {
   TransferNotification._();
 
   static final _transfers = <String, _Transfer>{};
+  static final _requests = <String>{};
   static NotificationStrings? _strings;
 
   /// Injects the translated strings. Must be called before the first transfer starts.
@@ -29,11 +30,25 @@ class TransferNotification {
   /// running transfer reports progress continuously.
   static bool get shouldUpdate => ForegroundService.shouldUpdateNotification;
 
+  /// Publishes accept/decline buttons while a non-message request waits for
+  /// confirmation. Skipped if a transfer notification already owns the service.
+  static void showRequest({required String sessionId, required String title, required String text}) {
+    if (_transfers.isNotEmpty || _requests.contains(sessionId)) return;
+    _requests.add(sessionId);
+    ForegroundService.startRequest(
+      channelName: _requiredStrings.titleReceiving,
+      title: title,
+      text: text,
+      sessionId: sessionId,
+    );
+  }
+
   /// Registers a transfer, starting the service if it is the first one.
   ///
   /// Must be called while the app is in the foreground: Android 12+ rejects starting a foreground
   /// service from the background.
   static void start({required String sessionId, required bool receiving}) {
+    _requests.remove(sessionId);
     if (_transfers.containsKey(sessionId)) {
       return;
     }
@@ -74,13 +89,15 @@ class TransferNotification {
 
   /// Unregisters a transfer, stopping the service once the last one is gone.
   static void stop(String sessionId) {
-    if (_transfers.remove(sessionId) == null) {
+    final wasTransfer = _transfers.remove(sessionId) != null;
+    final wasRequest = _requests.remove(sessionId);
+    if (!wasTransfer && !wasRequest) {
       return;
     }
 
-    if (_transfers.isEmpty) {
+    if (_transfers.isEmpty && _requests.isEmpty) {
       ForegroundService.stop();
-    } else {
+    } else if (_transfers.isNotEmpty) {
       ForegroundService.updateNotification(title: _title(), text: _text(), actionLabel: _requiredStrings.cancelTransfer);
     }
   }

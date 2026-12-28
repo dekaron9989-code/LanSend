@@ -13,6 +13,8 @@ const _updateInterval = Duration(milliseconds: 500);
 
 /// Button id used by the active-transfer notification.
 const cancelTransferActionId = 'cancel_transfer';
+const acceptReceiveActionId = 'accept_receive';
+const declineReceiveActionId = 'decline_receive';
 
 typedef ForegroundActionHandler = void Function(String action);
 
@@ -60,6 +62,7 @@ class ForegroundService {
   static String? _lastActionLabel;
   static ForegroundActionHandler? _actionHandler;
   static bool _actionListenerRegistered = false;
+  static String? _requestSessionId;
 
   /// The service exists on Android only. On iOS the app keeps running in the background anyway,
   /// and on desktop there is nothing to keep alive.
@@ -115,6 +118,17 @@ class ForegroundService {
     _lastActionLabel = null;
     _queue.add(() async {
       if (_running) {
+        if (_requestSessionId != null) {
+          // An incoming request is being accepted: promote the request
+          // notification into the regular active-transfer notification.
+          _requestSessionId = null;
+          await FlutterForegroundTask.updateService(
+            notificationTitle: title,
+            notificationText: text,
+            notificationButtons: [NotificationButton(id: cancelTransferActionId, text: actionLabel)],
+          );
+          _lastActionLabel = actionLabel;
+        }
         return;
       }
 
@@ -139,6 +153,39 @@ class ForegroundService {
 
       _running = true;
       _lastActionLabel = actionLabel;
+    });
+  }
+
+  /// Shows a notification with explicit accept/decline buttons while a file
+  /// request is waiting. Never replaces an already running transfer service.
+  static void startRequest({
+    required String channelName,
+    required String title,
+    required String text,
+    required String sessionId,
+  }) {
+    if (!_isSupported) return;
+    _queue.add(() async {
+      if (_running) return;
+      await _requestNotificationPermission();
+      _init(channelName: channelName);
+      final result = await FlutterForegroundTask.startService(
+        serviceId: _serviceId,
+        serviceTypes: const [ForegroundServiceTypes.dataSync],
+        notificationTitle: title,
+        notificationText: text,
+        notificationButtons: const [
+          NotificationButton(id: acceptReceiveActionId, text: '接受 Accept'),
+          NotificationButton(id: declineReceiveActionId, text: '拒绝 Decline'),
+        ],
+        callback: _foregroundTaskCallback,
+      );
+      if (result is ServiceRequestFailure) {
+        _logger.warning('Could not start request notification', result.error);
+        return;
+      }
+      _running = true;
+      _requestSessionId = sessionId;
     });
   }
 
@@ -198,6 +245,7 @@ class ForegroundService {
       }
 
       _running = false;
+      _requestSessionId = null;
       final result = await FlutterForegroundTask.stopService();
       if (result is ServiceRequestFailure) {
         _logger.warning('Could not stop the foreground service', result.error);

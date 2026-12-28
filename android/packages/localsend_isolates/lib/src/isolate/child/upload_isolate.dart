@@ -63,6 +63,14 @@ class HttpUploadCancelTask implements BaseHttpUploadTask {
   HttpUploadCancelTask({required this.taskId});
 }
 
+/// Flow-control command for an existing upload task. Unlike cancel, this
+/// keeps the negotiated HTTP request alive and only gates body chunks.
+class HttpUploadPauseTask implements BaseHttpUploadTask {
+  final int taskId;
+  final bool paused;
+  HttpUploadPauseTask({required this.taskId, required this.paused});
+}
+
 /// A message sent from the upload isolate to the main isolate
 /// reporting the state of a single file of a [HttpUploadFilesTask].
 sealed class HttpUploadEvent {
@@ -132,6 +140,16 @@ Future<void> setupHttpUploadIsolate(
           final cancelToken = ref.read(_cancelTokenProvider)[task.taskId];
           cancelToken?.cancel();
           ref.read(_cancelTokenProvider).remove(task.taskId);
+          return;
+        case HttpUploadPauseTask task:
+          final token = ref.read(_cancelTokenProvider)[task.taskId];
+          if (token != null) {
+            if (task.paused) {
+              token.pause();
+            } else {
+              token.resume();
+            }
+          }
           return;
       }
 

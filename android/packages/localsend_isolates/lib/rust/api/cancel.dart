@@ -11,4 +11,11 @@ RsCancellationToken createCancellationToken() => RustLib.instance.api.crateApiCa
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RsCancellationToken>>
 abstract class RsCancellationToken implements RustOpaqueInterface {
   void cancel();
+
+  bool isPaused();
+
+  /// Pauses between upload body chunks without aborting the HTTP request.
+  void pause();
+
+  void resume();
 }

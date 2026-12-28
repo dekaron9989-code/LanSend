@@ -89,6 +89,25 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Cancel tokens of the running checksum calculations.
   /// Session ID -> Cancel token
   final _hashCancelTokens = <String, rust_cancel.RsCancellationToken>{};
+  final _pausedSessions = <String>{};
+
+  bool isSessionPaused(String sessionId) => _pausedSessions.contains(sessionId);
+
+  /// Flow-control pause: the request stays open and confirmed bytes remain
+  /// intact. This is connection-local and is cleared by cancel/restart.
+  void setSessionPaused(String sessionId, bool paused) {
+    final session = state[sessionId];
+    if (session == null || session.status != SessionStatus.sending) return;
+    if (paused && session.remoteSessionId == null) return;
+    final changed = paused ? _pausedSessions.add(sessionId) : _pausedSessions.remove(sessionId);
+    if (!changed && paused == isSessionPaused(sessionId)) return;
+    for (final task in session.sendingTasks ?? <SendingTask>[]) {
+      ref.redux(parentIsolateProvider).dispatch(IsolateHttpUploadPauseAction(taskId: task.taskId, paused: paused));
+    }
+    // Rebuild listeners (task dock/center) even though transfer bytes do not
+    // change while paused. Shallow copy keeps session objects immutable.
+    state = {...state};
+  }
 
   /// Cancel tokens of the running prepare-upload requests.
   /// Cancelling aborts the request, which tells the receiver that the sender
@@ -819,6 +838,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   /// Closes the send-session and sends a cancel event to the receiver.
   void cancelSession(String sessionId) {
+    _pausedSessions.remove(sessionId);
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
@@ -891,6 +911,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   /// Closes the session
   void closeSession(String sessionId) {
+    _pausedSessions.remove(sessionId);
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
