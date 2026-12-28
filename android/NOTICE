@@ -1,17 +1,26 @@
 LanSend for Android — NOTICE
 ============================
 
-本目录（以及随仓库发布的安卓端安装包）是基于 LocalSend 1.19.1 的二次开发版本。
+本目录（以及随仓库发布的安卓端安装包）是基于 LocalSend 1.19.1 的二次开发版本（衍生作品），
+采用 Apache License 2.0，保留上游许可文本（本目录 `LICENSE`）与版权声明。
 
 - 上游项目：LocalSend — https://github.com/localsend/localsend
-- 上游版本：1.19.1
-- 上游许可：Apache License 2.0（见本目录 LICENSE 文件）
-- 修改内容概要：
-  - 应用名、包名改为 LanSend / com.lansend.app，替换图标与配色
-  - 新增「会话」页（`app/lib/linsend/`）：以设备为单位的聊天式文字/文件收发、历史记录、失败重发
-  - 新增 `linsend/open_local.dart`：打开收到的文件时兼容 `content://` URI，并在路径失效时按文件名兜底查找
-  - 其余界面按 LanSend 的设计语言做了调整
+- 上游版本：1.19.1（LocalSend Protocol v2 / v2.2）
+- 上游许可：Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+- 上游版权：Copyright LocalSend contributors
 
-按照 Apache License 2.0 第 4 条，本仓库保留原许可与版权声明，并在本文件中说明修改。
+按照 Apache License 2.0 第 4 条，此处对修改内容作出说明：
+
+- 应用名、包名、图标、配色与品牌改为 LanSend / com.lansend.app
+- 新增「会话」页（`app/lib/linsend/`）：以设备为单位的聊天式文字/文件收发、历史记录、失败重发、消息落盘
+- 新增传输能力：失败重试、多任务并发、断点续传、SHA-256 校验、任务坞进度与速度剩余、
+  接收请求居中卡片、系统「分享到 LanSend」直接落会话页
+- 界面按 LanSend 设计语言重做（首页渐变地址卡、三页导航、多套主题、设置页重排），替换上游界面层实现
+- 新增 `linsend/open_local.dart`：打开收到的文件时兼容 `content://` URI，并在路径失效时按文件名兜底查找
+- 扫码连接改用 `camera` + `zxing2`（纯 Dart 解码），不再依赖 MLKit 条码库；按 ABI 分别打包
+- 裁剪像素字体 zpix 为子集以减小安装包体积；Rust 部分在 release 配置中剥离符号
+- 其余细节调整与缺陷修复见提交历史
+
+完整的上游归属、桌面端（MIT）说明与整仓库许可约定见仓库根目录 `NOTICE`。
 
 「LocalSend」为其各自权利人的商标；本项目与 LocalSend 官方无隶属关系。

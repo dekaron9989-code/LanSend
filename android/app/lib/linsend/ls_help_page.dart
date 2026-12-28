@@ -80,7 +80,7 @@ class LsHelpPage extends StatelessWidget {
                         ('传输协议', '兼容 LocalSend 协议 v2（HTTP/HTTPS + 组播发现），可与同协议的其它客户端互传。'),
                         ('文字消息', '文字按 text/plain 的 txt 文件走标准协议，对方任何兼容客户端都能收到。'),
                         ('为兼容所做的取舍', '端口默认 53317；加密开关、校验开关都按协议字段传递，不做私有扩展。'),
-                        ('开源许可', '本项目基于 Apache-2.0 许可的代码二次开发，许可全文随源码一同提供。'),
+                        ('开源许可', '本项目基于 LocalSend 1.19.1（Apache License 2.0）二次开发，按第 4 条保留原许可与版权声明，许可全文与修改说明随源码一同提供。'),
                       ],
                     ),
                     const LsSectionHeader(title: '常见问题'),

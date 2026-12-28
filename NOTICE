@@ -1,0 +1,44 @@
+LanSend — NOTICE
+================
+
+本仓库包含两部分：
+
+- `android/` —— 基于 LocalSend 的二次开发版本（衍生作品），采用 Apache License 2.0
+- `desktop/` —— 原创桌面端，采用 MIT License
+
+上游归属
+--------
+
+- 上游项目：LocalSend — https://github.com/localsend/localsend
+- 上游版本：1.19.1（LocalSend Protocol v2 / v2.2）
+- 上游许可：Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+- 上游版权：Copyright LocalSend contributors
+
+按照 Apache License 2.0 第 4 条，本仓库保留上游的许可文本与版权声明（`LICENSE`、
+`android/LICENSE`、`android/NOTICE`），并在下方说明所做的修改。
+
+安卓端修改概要（相对 LocalSend 1.19.1）
+---------------------------------------
+
+- 应用名、包名、图标、配色与品牌改为 LanSend / com.lansend.app
+- 新增「会话」页（`android/app/lib/linsend/`）：以设备为单位的聊天式文字与文件收发、
+  历史记录、失败单条重发、消息落盘
+- 新增传输能力：失败重试、多任务并发、断点续传、SHA-256 校验、任务坞进度与速度、
+  接收请求居中卡片、系统「分享到 LanSend」直接落会话页
+- 界面按 LanSend 设计语言重做（首页渐变地址卡、三页底部导航、多套主题、设置页重排），
+  移除上游的界面层实现
+- 扫码连接改用 `camera` + `zxing2`（纯 Dart 解码）替代 MLKit 条码库；按 ABI 独立打包
+- 裁剪像素字体 zpix 为子集以减小安装包体积
+- 其余细节调整与缺陷修复见提交历史
+
+桌面端（`desktop/`）
+-------------------
+
+原创实现（Rust + Tauri 2 + React/HeroUI），与 LocalSend 上游无代码继承关系，
+按 `desktop/LICENSE`（MIT）提供；其与安卓端互通所依据的协议规范来自 LocalSend 项目。
+
+商标
+----
+
+「LocalSend」为其各自权利人的商标。LanSend 与 LocalSend 官方无隶属关系，
+也未获得其背书。

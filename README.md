@@ -2,16 +2,27 @@
 
 把「选文件 → 等对方接收」的局域网互传，改成**像微信一样按设备聊天**：桌面端与安卓端互通，文字和文件混排，同一个 Wi-Fi 下直传，不经过任何服务器。
 
-![Uploading shot-155-image2.png…]()
-
-![Uploading shot-173.png…]()
-
-
-
-
 - **桌面端**：Rust + Tauri 2 + React/HeroUI（Windows，NSIS 安装包）
 - **安卓端**：Flutter（基于 [LocalSend](https://github.com/localsend/localsend) 1.19.1 二次开发，`com.lansend.app`）
 - **协议**：LocalSend Protocol v2 / v2.2 兼容（HTTPS 自签证书 + UDP 组播发现，端口 53317）
+
+![LanSend](docs/banner.jpg)
+
+## 预览
+
+| 同一 Wi-Fi 下点对点直传，不经过服务器 | 把文件塞进聊天记录，文字和文件混排 |
+| --- | --- |
+| ![直连](docs/feature-direct.jpg) | ![聊天式收发](docs/feature-chat.jpg) |
+
+## 下载
+
+都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
+
+- **Windows**：`LanSend_<版本>_x64-setup.exe`（NSIS 安装包）
+- **安卓 1.7.3**：按 CPU 架构分包，只装对应自己机型的那一个即可
+  - `LanShare-1.7.3-arm64-v8a.apk` — 44 MB，绝大多数手机
+  - `LanShare-1.7.3-armeabi-v7a.apk` — 37 MB，老 32 位设备
+  - `LanShare-1.7.3-x86_64.apk` — 47 MB，模拟器 / x86 平板
 
 ## 目录
 
@@ -89,7 +100,13 @@ flutter build apk --release --target-platform android-arm64
 
 ## 许可
 
-- `desktop/`：MIT，见 `desktop/LICENSE`
-- `android/`：Apache License 2.0，源自 LocalSend，保留原许可与声明，见 `android/LICENSE` 与 `android/NOTICE`
+本项目由两部分组成，分别采用不同许可：
+
+| 目录 | 许可 | 说明 |
+| --- | --- | --- |
+| `android/` | Apache License 2.0 | 基于 [LocalSend](https://github.com/localsend/localsend) 1.19.1 二次开发（衍生作品），按 Apache-2.0 第 4 条保留原许可与版权声明，修改说明见根目录 `NOTICE` 与 `android/NOTICE` |
+| `desktop/` | MIT | 原创桌面端，见 `desktop/LICENSE` |
+
+仓库根目录的 `LICENSE`（Apache-2.0）与 `NOTICE` 面向整个仓库：因为安卓端是 LocalSend 的衍生作品，整仓库默认以 Apache-2.0 对外提供，桌面端源码则另行以 MIT 提供。**二次分发时请一并保留 `NOTICE` 中的上游署名与修改说明**，以及在应用中保留「Powered by LocalSend」一类的归属信息。
 
 LanSend 与 LocalSend 官方无隶属关系；「LocalSend」是其各自权利人的商标。
