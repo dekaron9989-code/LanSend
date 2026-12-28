@@ -1,4 +1,5 @@
-use std::io::Read;
+use std::collections::HashSet;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -148,6 +149,42 @@ pub fn unique_in(dir: &Path, rel: &Path) -> std::path::PathBuf {
     full_dir.join(format!("{}-{}{}", stem, rand_hex(4), ext))
 }
 
+/// Like [`unique_in`], but also avoids paths reserved by another in-flight session.
+pub fn unique_unreserved_in(dir: &Path, rel: &Path, reserved: &HashSet<std::path::PathBuf>) -> std::path::PathBuf {
+    let name = rel
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    let parent = rel.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let full_dir = dir.join(&parent);
+    let _ = std::fs::create_dir_all(&full_dir);
+
+    let stem = rel
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".into());
+    let ext = rel
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    for i in 0..10000 {
+        let candidate = if i == 0 {
+            full_dir.join(&name)
+        } else {
+            full_dir.join(format!("{} ({}){}", stem, i, ext))
+        };
+        if !candidate.exists() && !reserved.contains(&candidate) {
+            return candidate;
+        }
+    }
+    loop {
+        let candidate = full_dir.join(format!("{}-{}{}", stem, rand_hex(8), ext));
+        if !candidate.exists() && !reserved.contains(&candidate) {
+            return candidate;
+        }
+    }
+}
+
 /// Make a unique file name inside `dir`, appending " (1)" style suffixes.
 pub fn unique_path(dir: &Path, name: &str) -> std::path::PathBuf {
     let mut candidate = dir.join(name);
@@ -179,16 +216,78 @@ pub fn sanitize_file_name(name: &str) -> String {
         .unwrap_or("file")
         .trim()
         .to_string();
-    let cleaned: String = base
+    let mut cleaned: String = base
         .chars()
         .map(|c| match c {
             '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0' => '_',
             c => c,
         })
         .collect();
+    // Windows silently strips trailing dots/spaces and reserves device names.
+    while cleaned.ends_with('.') || cleaned.ends_with(' ') {
+        cleaned.pop();
+    }
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         "file".to_string()
     } else {
-        cleaned
+        let stem = cleaned.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit());
+        if reserved {
+            format!("_{cleaned}")
+        } else {
+            cleaned
+        }
+    }
+}
+
+/// Write a file without leaving a half-written destination after a crash.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let tmp = parent.join(format!(".{name}.tmp-{}", rand_hex(6)));
+    {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+        }
+        const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+        const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let to: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            let err = std::io::Error::last_os_error();
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        if let Err(err) = std::fs::rename(&tmp, path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
+        }
+        Ok(())
     }
 }

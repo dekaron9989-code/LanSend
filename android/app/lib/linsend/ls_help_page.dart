@@ -8,7 +8,8 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 class LsHelpPage extends StatelessWidget {
   const LsHelpPage({super.key});
 
-  static const appVersion = '1.7.2';
+  static const appVersion = '1.7.4';
+  static const appBuild = '15';
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +128,7 @@ class LsHelpPage extends StatelessWidget {
                             const SizedBox(height: 14),
                             Divider(height: 1, color: ls.line),
                             const SizedBox(height: 12),
-                            _kv(ls, '版本', '$appVersion（versionCode 13）'),
+                            _kv(ls, '版本', '$appVersion（build $appBuild）'),
                             _kv(ls, '包名', 'com.lanshare.app'),
                             _kv(ls, '协议', 'LocalSend v2 · 端口 53317'),
                             _kv(ls, '签名', '自签证书 · v2/v3 校验'),

@@ -24,7 +24,7 @@ export default function App() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [selected, setSelected] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<IncomingRequest | null>(null);
+  const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [toast, setToast] = useState<ToastState>(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -39,7 +39,7 @@ export default function App() {
   const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string } | null>(null);
   const pinResolver = useRef<((pin: string | null) => void) | null>(null);
   const anyOverlay =
-    showConnect || showQR || showSettings || showScan || showHistory || !!incoming || !!pinAsk;
+    showConnect || showQR || showSettings || showScan || showHistory || incoming.length > 0 || !!pinAsk;
   const [theme, setTheme] = useState<"light" | "dark">(
     (localStorage.getItem("linsend-theme") as "light" | "dark") || "light"
   );
@@ -81,8 +81,14 @@ export default function App() {
         if (!msg.includes("PIN")) throw e;
         const pin = await askPin(deviceId, alias);
         if (!pin) throw e;
-        pinsRef.current[deviceId] = pin;
-        return await fn(pin);
+        try {
+          const result = await fn(pin);
+          pinsRef.current[deviceId] = pin;
+          return result;
+        } catch (retryError) {
+          delete pinsRef.current[deviceId];
+          throw retryError;
+        }
       }
     },
     [askPin]
@@ -161,7 +167,16 @@ export default function App() {
       })
     );
 
-    unsubs.push(events.onIncoming((req) => setIncoming(req)));
+    unsubs.push(
+      events.onIncoming((req) =>
+        setIncoming((queue) => (queue.some((item) => item.requestId === req.requestId) ? queue : [...queue, req]))
+      )
+    );
+    unsubs.push(
+      events.onIncomingClosed((requestId) =>
+        setIncoming((queue) => queue.filter((item) => item.requestId !== requestId))
+      )
+    );
     unsubs.push(events.onMe((view) => setMe(view)));
 
     unsubs.push(
@@ -283,13 +298,17 @@ export default function App() {
 
   const answer = useCallback(
     async (accept: boolean) => {
-      const req = incoming;
-      setIncoming(null);
+      const req = incoming[0];
       if (!req) return;
-      await api.answer(req.requestId, accept).catch(() => {});
-      if (accept) {
-        setSelected(req.device.id);
-        notify(`正在接收来自 ${req.device.alias} 的文件`, "ok");
+      setIncoming((queue) => queue.filter((item) => item.requestId !== req.requestId));
+      try {
+        await api.answer(req.requestId, accept);
+        if (accept) {
+          setSelected(req.device.id);
+          notify(`正在接收来自 ${req.device.alias} 的文件`, "ok");
+        }
+      } catch (e) {
+        notify(`回复接收请求失败：${String(e)}`, "err");
       }
     },
     [incoming, notify]
@@ -336,7 +355,7 @@ export default function App() {
     async (pin: string) => {
       const saved = await api.setPin(pin);
       setSettings((s) => (s ? { ...s, pin: saved } : s));
-      notify(saved ? `已开启接收 PIN：${saved}` : "已关闭接收 PIN", "ok");
+      notify(saved ? "已开启接收 PIN" : "已关闭接收 PIN", "ok");
     },
     [notify]
   );
@@ -395,9 +414,13 @@ export default function App() {
 
   const toggleAlwaysOnTop = useCallback(
     async (v: boolean) => {
-      await api.setAlwaysOnTop(v).catch((e) => notify(String(e), "err"));
-      setSettings((s) => (s ? { ...s, alwaysOnTop: v } : s));
-      notify(v ? "窗口已置顶" : "已取消置顶", "ok");
+      try {
+        const actual = await api.setAlwaysOnTop(v);
+        setSettings((s) => (s ? { ...s, alwaysOnTop: actual } : s));
+        notify(actual ? "窗口已置顶" : "已取消置顶", "ok");
+      } catch (e) {
+        notify(String(e), "err");
+      }
     },
     [notify]
   );
@@ -479,17 +502,31 @@ export default function App() {
         onPickFiles={pickFiles}
         onPickFolder={pickFolder}
         onOpenReceiveDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
-        onClearChat={() => {
+        onClearChat={async () => {
           if (!selected) return;
-          api.clearChat(selected).catch(() => {});
-          setMessages((prev) => ({ ...prev, [selected]: [] }));
-          notify("聊天记录已清空", "ok");
+          try {
+            await api.clearChat(selected);
+            setMessages((prev) => ({ ...prev, [selected]: [] }));
+            notify("聊天记录已清空", "ok");
+          } catch (e) {
+            notify(`清空失败：${String(e)}`, "err");
+          }
         }}
-        onRemoveDevice={() => {
+        onRemoveDevice={async () => {
           if (!selected) return;
-          api.removeDevice(selected).catch(() => {});
-          setSelected(null);
-          notify("设备已移除", "ok");
+          const id = selected;
+          try {
+            await api.removeDevice(id);
+            setMessages((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            setSelected(null);
+            notify("设备已移除", "ok");
+          } catch (e) {
+            notify(`移除失败：${String(e)}`, "err");
+          }
         }}
         onCopy={copy}
         onOpenFile={(p) => api.openPath(p).catch((e: Error) => notify(e.message || "无法打开文件", "err"))}
@@ -549,7 +586,7 @@ export default function App() {
         onToggleCheckUpdate={toggleCheckUpdate}
         onRegenerateCode={regenerateCode}
       />
-      <IncomingModal request={incoming} onAnswer={answer} />
+      <IncomingModal request={incoming[0] ?? null} queued={Math.max(0, incoming.length - 1)} onAnswer={answer} />
       <PinModal
         isOpen={!!pinAsk}
         alias={pinAsk?.alias ?? ""}

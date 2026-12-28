@@ -33,7 +33,7 @@ class Ls {
   static const double pagePad = 16;
 
   /// 底部栏占位高度：传输时是「坞 + 导航行」，按最高态留白，避免内容被盖住
-  static const double navSpace = 152;
+  static const double navSpace = 172;
 
   static LinearGradient get primaryGradient => const LinearGradient(
         colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
@@ -250,7 +250,7 @@ class LsButton extends StatelessWidget {
       switch (variant) {
         case LsButtonVariant.primary:
           gradient = enabled ? ls.grad : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
-          fg = enabled ? Colors.white : ls.textDim;
+          fg = enabled ? ls.bubbleOutText : ls.textDim;
           border = Border.all(color: Colors.white.withValues(alpha: 0.38), width: 1);
           if (enabled) shadow = [BoxShadow(color: ls.accent.withValues(alpha: 0.34), blurRadius: 18, offset: const Offset(0, 7))];
           break;
@@ -293,7 +293,7 @@ class LsButton extends StatelessWidget {
         case LsButtonVariant.primary:
           bg = enabled ? LsColor.pixelBlue : ls.surfaceAlt;
           gradient = null;
-          fg = enabled ? Colors.white : ls.textDim;
+          fg = enabled ? ls.bubbleOutText : ls.textDim;
           border = Border.all(color: enabled ? LsColor.pixelInk : ls.line, width: borderWidth);
           if (enabled) shadow = const [BoxShadow(color: LsColor.pixelInk, offset: Offset(3, 3))];
           break;
@@ -337,7 +337,7 @@ class LsButton extends StatelessWidget {
       switch (variant) {
         case LsButtonVariant.primary:
           gradient = enabled ? ls.grad : LinearGradient(colors: [ls.surfaceAlt, ls.surfaceAlt]);
-          fg = enabled ? Colors.white : ls.textDim;
+          fg = enabled ? ls.bubbleOutText : ls.textDim;
           if (enabled) shadow = [BoxShadow(color: ls.bubbleOut.first.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))];
           break;
         case LsButtonVariant.soft:
@@ -1151,7 +1151,7 @@ class LsNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final pad = padding ?? EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, bottom > 0 ? 8 : 14);
+    final pad = padding ?? EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, bottom + (bottom > 0 ? 8 : 14));
 
     // 外层容器装饰
     Color? barBg;

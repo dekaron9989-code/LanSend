@@ -69,8 +69,8 @@ export const api = {
   /** 启动时自动检查更新 */
   setCheckUpdate: (on: boolean) => call<boolean>("cmd_set_check_update", { on }),
   checkUpdate: () => call<UpdateInfo>("cmd_check_update"),
-  downloadUpdate: (url: string, name: string) =>
-    call<string>("cmd_download_update", { url, name }),
+  downloadUpdate: (url: string, name: string, sha256: string) =>
+    call<string>("cmd_download_update", { url, name, sha256 }),
   installUpdate: (path: string) => call<void>("cmd_install_update", { path }),
   openUpdateDir: (path: string) => call<void>("cmd_open_update_dir", { path }),
 };
@@ -82,6 +82,8 @@ export const events = {
     listen<Message>("message", (e) => cb(e.payload)) as Promise<UnlistenFn>,
   onIncoming: (cb: (req: IncomingRequest) => void) =>
     listen<IncomingRequest>("incoming", (e) => cb(e.payload)) as Promise<UnlistenFn>,
+  onIncomingClosed: (cb: (requestId: string) => void) =>
+    listen<{ requestId: string }>("incoming-closed", (e) => cb(e.payload.requestId)) as Promise<UnlistenFn>,
   onNotify: (cb: (payload: { kind: string; deviceId: string; text: string }) => void) =>
     listen<{ kind: string; deviceId: string; text: string }>("notify", (e) => cb(e.payload)) as Promise<UnlistenFn>,
   onMe: (cb: (me: SelfView) => void) =>

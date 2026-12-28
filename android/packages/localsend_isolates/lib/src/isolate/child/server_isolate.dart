@@ -695,48 +695,12 @@ Future<void> _handleFileUpload({
           fileSize: dartFile.size,
         );
 
-    // 进度到 100% 时文件其实已经写完。正常情况下结果流会立刻关闭；如果因为任何
-    // 原因迟迟不关闭，最多再等 3 秒就当作传输结束继续往下走 —— 否则接收界面会
-    // 永远停在 100% 的「正在接收文件」，只能点取消退出。
-    final done = Completer<void>();
-    Object? streamError;
-    Timer? finishWatchdog;
-    late final StreamSubscription<double> sub;
-    sub = progressStream.listen(
-      (progress) {
-        emit(
-          HttpServerFileUploadProgressEvent(
-            sessionId: sessionId,
-            fileId: fileId,
-            progress: progress,
-          ),
-        );
-        if (progress >= 1.0) {
-          finishWatchdog ??= Timer(const Duration(seconds: 3), () {
-            if (!done.isCompleted) {
-              _logger.warning('Progress stream of $fileId did not close after reaching 100%; finishing anyway');
-              done.complete();
-              // ignore: discarded_futures
-              sub.cancel();
-            }
-          });
-        }
-      },
-      onDone: () {
-        finishWatchdog?.cancel();
-        if (!done.isCompleted) done.complete();
-      },
-      onError: (Object e, StackTrace st) {
-        finishWatchdog?.cancel();
-        streamError = e;
-        if (!done.isCompleted) done.complete();
-      },
-      cancelOnError: true,
-    );
-    await done.future;
-    final error = streamError;
-    if (error != null) {
-      throw error;
+    // progress=1.0 only means the last chunk entered Rust's buffered writer.
+    // Flush, truncation, timestamps and checksum verification still follow.
+    // Only natural stream completion is a successful result; errors propagate
+    // to the catch below and are reported as failures.
+    await for (final progress in progressStream) {
+      emit(HttpServerFileUploadProgressEvent(sessionId: sessionId, fileId: fileId, progress: progress));
     }
   } catch (e, st) {
     // The incomplete file is kept: a retry of this file overwrites it, and

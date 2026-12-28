@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -48,67 +47,7 @@ final _logger = Logger('ReceiveController');
 class ReceiveController {
   final ServerUtils server;
 
-  /// 「某文件已到 100%」之后等待结果事件的兜底计时器（key: sessionId/fileId）
-  final Map<String, Timer> _uploadResultWatchdogs = {};
-
   ReceiveController(this.server);
-
-  void _cancelWatchdog(String sessionId, String fileId) {
-    _uploadResultWatchdogs.remove('$sessionId/$fileId')?.cancel();
-  }
-
-  void _cancelSessionWatchdogs(String sessionId) {
-    final keys = _uploadResultWatchdogs.keys.where((key) => key.startsWith('$sessionId/')).toList();
-    for (final key in keys) {
-      _uploadResultWatchdogs.remove(key)?.cancel();
-    }
-  }
-
-  /// 收到某文件 100% 的进度后，如果迟迟等不到 Rust 侧的「上传结果」事件，这里兜底收尾：
-  /// 这时文件其实已经完整落盘，不能把接收界面永远卡在「正在接收文件 / 取消」。
-  void _armUploadResultWatchdog(String sessionId, String fileId) {
-    final key = '$sessionId/$fileId';
-    if (_uploadResultWatchdogs.containsKey(key)) {
-      return;
-    }
-    _uploadResultWatchdogs[key] = Timer(const Duration(seconds: 8), () async {
-      _uploadResultWatchdogs.remove(key);
-      final session = server.getStateOrNull()?.session;
-      if (session == null || session.sessionId != sessionId || session.status != SessionStatus.sending) {
-        return;
-      }
-      final file = session.files[fileId];
-      if (file == null || file.desiredName == null) {
-        return;
-      }
-      final status = server.ref.read(fileTransferProvider).getStatus(sessionId: sessionId, fileId: fileId);
-      if (status != FileStatus.sending) {
-        return;
-      }
-      _logger.warning('No upload result for file $fileId after reaching 100%; finalizing locally');
-      String? path;
-      final dest = session.destinationDirectory.replaceAll('\\', '/');
-      if (!dest.startsWith('content://')) {
-        final candidate = '$dest/${file.desiredName!}';
-        try {
-          if (await File(candidate).exists()) {
-            path = candidate;
-          }
-        } catch (e) {
-          _logger.fine('Could not check received file at $candidate', e);
-        }
-      }
-      await onFileUploadResult(
-        HttpServerFileUploadResultEvent(
-          sessionId: sessionId,
-          fileId: fileId,
-          path: path,
-          savedToGallery: false,
-          error: null,
-        ),
-      );
-    });
-  }
 
   /// A device registered itself on this server.
   Future<void> onRegister(HttpServerRegisterEvent event) async {
@@ -432,11 +371,6 @@ class ReceiveController {
           progress: event.progress,
         );
 
-    // 进度接近 / 到达 100% 即开始兜底计时（浮点累加可能只到 0.999…）
-    if (event.progress >= 0.999) {
-      _armUploadResultWatchdog(event.sessionId, event.fileId);
-    }
-
     _updateForegroundServiceProgress(receiveState);
   }
 
@@ -472,7 +406,6 @@ class ReceiveController {
 
   /// A file has been received completely (or failed) by the server isolate.
   Future<void> onFileUploadResult(HttpServerFileUploadResultEvent event) async {
-    _cancelWatchdog(event.sessionId, event.fileId);
     final receiveState = server.getStateOrNull()?.session;
     const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
     if (receiveState == null || receiveState.sessionId != event.sessionId || !allowedStates.contains(receiveState.status)) {
@@ -857,7 +790,6 @@ class ReceiveController {
 
     TransferNotification.stop(sessionId);
 
-    _cancelSessionWatchdogs(sessionId);
     server.setState(
       (oldState) => oldState?.copyWith(
         session: null,

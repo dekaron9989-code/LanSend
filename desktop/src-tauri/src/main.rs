@@ -81,13 +81,8 @@ fn main() {
             let handle = app.handle().clone();
             let (state, listener) = tauri::async_runtime::block_on(bootstrap(handle))?;
             debug_log("bootstrap done");
-            // 为出站请求装载本机自签证书：对端开了「加密传输」（双向 TLS）时才通得过
-            if let Ok(_) = tls::ensure_cert(&state.data_dir) {
-                if let Some(pem) = tls::client_identity_pem(&state.data_dir) {
-                    client::set_identity(pem);
-                    debug_log("client identity loaded");
-                }
-            }
+            // 为出站请求装载本机自签证书：双方都要求 mTLS，并固定对端证书指纹。
+            load_client_identity(&state.data_dir);
             app.manage(state.clone());
             // 恢复「窗口置顶」的运行态
             let always_on_top = tauri::async_runtime::block_on(state.settings_snapshot()).always_on_top;
@@ -138,11 +133,9 @@ fn main() {
             cmd_connect,
             cmd_set_alias,
             cmd_set_download_dir,
-            cmd_set_clipboard_sync,
             cmd_set_auto_accept,
             cmd_set_auto_accept_favorites,
             cmd_set_pin,
-            cmd_send_clipboard,
             cmd_copy_text,
             cmd_clear_chat,
             cmd_remove_device,
@@ -183,14 +176,8 @@ fn probe_to_file(argv: &[String], i: usize) {
     let mut lines = vec![format!("target={target}"), format!("dir={dir}")];
     if !dir.is_empty() {
         let d = std::path::PathBuf::from(&dir);
-        if tls::ensure_cert(&d).is_ok() {
-            if let Some(pem) = tls::client_identity_pem(&d) {
-                client::set_identity(pem);
-                lines.push("identity=loaded".to_string());
-            } else {
-                lines.push("identity=missing".to_string());
-            }
-        }
+        load_client_identity(&d);
+        lines.push("identity=loaded".to_string());
     }
     let (host, port) = match target.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(discovery::DISCOVERY_PORT)),
@@ -208,6 +195,18 @@ fn probe_to_file(argv: &[String], i: usize) {
     }
     let out = std::env::temp_dir().join("linsend-probe.txt");
     let _ = std::fs::write(&out, lines.join("\n"));
+}
+
+fn load_client_identity(dir: &Path) {
+    if tls::ensure_cert(dir).is_err() {
+        return;
+    }
+    let cert = std::fs::read(dir.join("cert.der"));
+    let key = std::fs::read(dir.join("key.der"));
+    if let (Ok(cert), Ok(key)) = (cert, key) {
+        client::set_identity(cert, key);
+        debug_log("client identity loaded");
+    }
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -416,7 +415,7 @@ fn load_settings(dir: &Path) -> Settings {
 
 fn save_settings_file(dir: &Path, settings: &Settings) {
     if let Ok(text) = serde_json::to_string_pretty(settings) {
-        let _ = std::fs::write(dir.join("settings.json"), text);
+        let _ = util::write_atomic(&dir.join("settings.json"), text.as_bytes());
     }
 }
 
@@ -509,8 +508,9 @@ async fn send_text_as_file(
 ) -> Result<Message, String> {
     let dir = std::env::temp_dir().join("linsend-text");
     std::fs::create_dir_all(&dir).map_err(|e| format!("临时目录不可写: {e}"))?;
-    // 文件名带上时间，方便对方在聊天列表里认出来
-    let name = format!("文字-{}.txt", util::clock_hhmm());
+    // 每条消息一个独立临时快照，避免同一分钟内的消息互相覆盖。
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let name = format!("文字-{}-{}.txt", util::clock_hhmm(), &suffix[..8]);
     let path = dir.join(&name);
     std::fs::write(&path, text.as_bytes()).map_err(|e| format!("临时文件写入失败: {e}"))?;
 
@@ -865,7 +865,7 @@ async fn cmd_retry_send(
     .await;
 
     // 重发时保留预览信息：单条文字消息重试后仍然是「聊天消息」而不是文件
-    let retry_preview = if entries.len() == 1 && msg.files.len() == 1 {
+    let retry_preview = if msg.kind == "text" && entries.len() == 1 && msg.files.len() == 1 {
         let first = msg.files.first();
         first
             .filter(|f| is_text_type(&file_type_of(&f.name)))
@@ -1038,33 +1038,6 @@ async fn cmd_set_download_dir(
 }
 
 #[tauri::command]
-async fn cmd_set_clipboard_sync(
-    state: State<'_, Arc<AppState>>,
-    enabled: bool,
-) -> Result<bool, String> {
-    {
-        let mut s = state.settings.write().await;
-        s.clipboard_sync = enabled;
-    }
-    state.save_settings().await;
-    // Re-baseline so that turning sync on does not immediately push stale content.
-    let current = tokio::task::spawn_blocking(|| {
-        arboard::Clipboard::new()
-            .ok()
-            .and_then(|mut c| c.get_text().ok())
-    })
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default();
-    {
-        let mut clip = state.clip.lock().await;
-        clip.last = current;
-    }
-    Ok(enabled)
-}
-
-#[tauri::command]
 async fn cmd_set_auto_accept(state: State<'_, Arc<AppState>>, enabled: bool) -> Result<bool, String> {
     {
         let mut s = state.settings.write().await;
@@ -1094,13 +1067,13 @@ async fn cmd_set_auto_accept_favorites(
     Ok(enabled)
 }
 
-/// 设置接收 PIN：留空表示关闭；开启时必须 4–8 位数字
+/// 设置接收 PIN：留空表示关闭；新 PIN 必须为 6–8 位数字（旧 4 位配置仍可继续验证/关闭）。
 #[tauri::command]
 async fn cmd_set_pin(state: State<'_, Arc<AppState>>, pin: String) -> Result<String, String> {
     let pin = pin.trim().to_string();
     if !pin.is_empty() {
-        if !(4..=8).contains(&pin.chars().count()) || !pin.chars().all(|c| c.is_ascii_digit()) {
-            return Err("PIN 必须是 4–8 位数字".into());
+        if !(6..=8).contains(&pin.chars().count()) || !pin.chars().all(|c| c.is_ascii_digit()) {
+            return Err("PIN 必须是 6–8 位数字".into());
         }
     }
     {
@@ -1137,35 +1110,6 @@ async fn cmd_set_check_update(state: State<'_, Arc<AppState>>, on: bool) -> Resu
 }
 
 #[tauri::command]
-async fn cmd_send_clipboard(
-    state: State<'_, Arc<AppState>>,
-    device_id: String,
-    text: String,
-) -> Result<(), String> {
-    let st = state.inner().clone();
-    let dev = get_device(&st, &device_id).await?;
-    let me = st.info_snapshot().await;
-    if text.trim().is_empty() {
-        return Err("剪贴板内容为空".into());
-    }
-    client::send_clipboard(&dev, &me, &text)
-        .await
-        .map_err(|e| e.to_string())?;
-    st.add_clip(ClipItem {
-        id: uuid::Uuid::new_v4().to_string(),
-        text: text.clone(),
-        dir: "out".into(),
-        from: "本机".into(),
-        ts: util::now_ms(),
-    })
-    .await;
-    let mut msg = Message::new_text(&dev.id, "out", "clipboard", &text);
-    msg.state = "done".into();
-    st.push_message(msg).await;
-    Ok(())
-}
-
-#[tauri::command]
 async fn cmd_copy_text(state: State<'_, Arc<AppState>>, text: String) -> Result<(), String> {
     clipboard::set_clipboard(&state, &text).await;
     Ok(())
@@ -1177,6 +1121,7 @@ async fn cmd_clear_chat(state: State<'_, Arc<AppState>>, device_id: String) -> R
         let mut all = state.messages.write().await;
         all.insert(device_id, vec![]);
     }
+    state.save_history_now().await;
     Ok(())
 }
 
@@ -1190,6 +1135,12 @@ async fn cmd_remove_device(state: State<'_, Arc<AppState>>, device_id: String) -
         let mut all = state.messages.write().await;
         all.remove(&device_id);
     }
+    {
+        let mut settings = state.settings.write().await;
+        settings.favorites.retain(|id| id != &device_id);
+    }
+    state.save_settings().await;
+    state.save_history_now().await;
     state.emit_devices().await;
     state.save_devices_now().await;
     Ok(())

@@ -25,23 +25,33 @@ export function Sheet({
   label?: string;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissable && onClose) {
+      if (e.key === "Escape" && dismissable && onCloseRef.current) {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKey, true);
     // 打开后把焦点留在卡片上：焦点掉出 webview 会让 Windows 把标题栏画成「非激活」色，
     // 看起来像「点开设置后顶部标题栏自己变了样式」。这里主动聚焦，保持窗口激活态。
-    const t = window.setTimeout(() => cardRef.current?.focus({ preventScroll: true }), 0);
+    const t = window.setTimeout(() => {
+      const card = cardRef.current;
+      if (!card) return;
+      const active = document.activeElement;
+      // Keep autoFocus on inputs; only focus the dialog itself when focus is elsewhere.
+      if (!active || active === document.body || !card.contains(active)) {
+        card.focus({ preventScroll: true });
+      }
+    }, 0);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, dismissable, onClose]);
+  }, [open, dismissable]);
 
   if (!open) return null;
 

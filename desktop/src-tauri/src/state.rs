@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -26,6 +26,7 @@ pub struct Session {
     pub device_id: String,
     pub device_alias: String,
     pub files: HashMap<String, SessionFile>,
+    pub created_at: std::time::Instant,
 }
 
 /// 文件列表的整体百分比（给日志用）
@@ -57,12 +58,20 @@ pub struct AppState {
     pub clip: Mutex<ClipRuntime>,
     /// 消息落盘的节流标记：避免每次进度回调都写盘
     saving: AtomicBool,
+    /// 写盘期间又有新修改：当前写完后必须补写，不能丢最后一条消息
+    save_dirty: AtomicBool,
     /// 设备表落盘节流：同一批设备 15 秒内只写一次盘
     devices_saved: std::sync::Mutex<Option<(String, std::time::Instant)>>,
     /// 自引用弱指针，给延时写盘任务用
     me: std::sync::Weak<AppState>,
     /// 网段扫描的停止开关
     pub scan_stop: AtomicBool,
+    /// 已被某个活跃会话预留的最终目标路径，防止并发同名会话共写
+    pub reservations: Mutex<HashSet<PathBuf>>,
+    /// 正在上传的 (sessionId, fileId)，同一令牌不允许并发写同一临时文件
+    pub uploads: Mutex<HashSet<(String, String)>>,
+    /// 每个 IP 的 PIN 失败次数与最近失败时间
+    pub pin_attempts: Mutex<HashMap<String, (u32, std::time::Instant)>>,
 }
 
 impl AppState {
@@ -82,9 +91,13 @@ impl AppState {
                 history: Vec::new(),
             }),
             saving: AtomicBool::new(false),
+            save_dirty: AtomicBool::new(false),
             devices_saved: std::sync::Mutex::new(None),
             me: weak.clone(),
             scan_stop: AtomicBool::new(false),
+            reservations: Mutex::new(HashSet::new()),
+            uploads: Mutex::new(HashSet::new()),
+            pin_attempts: Mutex::new(HashMap::new()),
         })
     }
 
@@ -307,14 +320,27 @@ impl AppState {
 
     /// 合并 600ms 内的多次写入，避免传送进度把磁盘写爆。
     fn schedule_save(&self) {
+        self.save_dirty.store(true, Ordering::SeqCst);
         if self.saving.swap(true, Ordering::SeqCst) {
             return;
         }
         let Some(state) = self.me.upgrade() else { return };
         tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-            state.save_history_now().await;
-            state.saving.store(false, Ordering::SeqCst);
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                while state.save_dirty.swap(false, Ordering::SeqCst) {
+                    state.save_history_now().await;
+                }
+                state.saving.store(false, Ordering::SeqCst);
+                // A modification that arrived between the last swap and clearing
+                // `saving` must not be lost. If we can reacquire the writer, keep going.
+                if state.save_dirty.load(Ordering::SeqCst)
+                    && !state.saving.swap(true, Ordering::SeqCst)
+                {
+                    continue;
+                }
+                break;
+            }
         });
     }
 
@@ -330,7 +356,7 @@ impl AppState {
                 .collect()
         };
         if let Ok(text) = serde_json::to_string(&trimmed) {
-            let _ = std::fs::write(self.data_dir.join("messages.json"), text);
+            let _ = util::write_atomic(&self.data_dir.join("messages.json"), text.as_bytes());
         }
     }
 
@@ -411,7 +437,7 @@ impl AppState {
             *last = Some((sig, std::time::Instant::now()));
         }
         if let Ok(text) = serde_json::to_string(&list) {
-            let _ = std::fs::write(self.data_dir.join("devices.json"), text);
+            let _ = util::write_atomic(&self.data_dir.join("devices.json"), text.as_bytes());
         }
     }
 
@@ -485,7 +511,7 @@ impl AppState {
         let settings = self.settings.read().await.clone();
         let path = self.data_dir.join("settings.json");
         if let Ok(text) = serde_json::to_string_pretty(&settings) {
-            let _ = std::fs::write(path, text);
+            let _ = util::write_atomic(&path, text.as_bytes());
         }
     }
 

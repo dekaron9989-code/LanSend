@@ -1121,15 +1121,15 @@ class _PixelConfettiOverlayState extends State<PixelConfettiOverlay> with Single
   @override
   void initState() {
     super.initState();
-    _c.repeat();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!LsMotion.of(context) && _c.isAnimating) {
+    final shouldRun = LsColor.of(context).isPixel && LsMotion.of(context);
+    if (!shouldRun && _c.isAnimating) {
       _c.stop();
-    } else if (LsMotion.of(context) && !_c.isAnimating) {
+    } else if (shouldRun && !_c.isAnimating) {
       _c.repeat();
     }
   }

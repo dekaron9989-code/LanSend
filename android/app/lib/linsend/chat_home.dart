@@ -14,6 +14,7 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
+import 'package:localsend_app/provider/last_devices.provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
@@ -75,20 +76,22 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
 
   Future<void> _openConnected(Device device) async {
     if (!mounted) return;
-    final peer = ChatStore.instance.ensurePeer(
-      device.fingerprint,
-      alias: device.alias,
-      model: device.deviceModel,
-    );
-    await context.push(() => LinsendChatPage(device: device, peer: peer));
-  }
-
-  Future<void> _open(ChatPeer peer, Device? device) async {
+    final peer = ChatStore.instance.ensurePeer(device.fingerprint, alias: device.alias, model: device.deviceModel);
     final pending = context.ref.read(lsPendingShareProvider);
     if (pending.isNotEmpty) {
       context.ref.notifier(lsPendingShareProvider).setState((_) => const []);
     }
     await context.push(() => LinsendChatPage(device: device, peer: peer, sharedFiles: pending));
+  }
+
+  Future<void> _open(ChatPeer peer, Device? device) async {
+    final pending = context.ref.read(lsPendingShareProvider);
+    final canSendPending =
+        pending.isNotEmpty && device != null && device.channels.whereType<HttpChannel>().any((c) => c.outbound == ChannelOutbound.reachable);
+    if (canSendPending) {
+      context.ref.notifier(lsPendingShareProvider).setState((_) => const []);
+    }
+    await context.push(() => LinsendChatPage(device: device, peer: peer, sharedFiles: canSendPending ? pending : const []));
   }
 
   @override
@@ -118,11 +121,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               if (peers.isNotEmpty) ...[
                 LsSectionHeader(title: '最近会话 · ${peers.length}'),
                 ...peers.map((peer) {
-                  final device = context
-                      .read(nearbyDevicesProvider)
-                      .allDevices
-                      .values
-                      .firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
+                  final device = context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
+                      context.read(lastDevicesProvider).firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
                   return _peerTile(ls, peer, device);
                 }),
               ] else
@@ -134,7 +134,7 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     subtitle: '点上面的设备开始聊天，或用手动连接输入对方 IP。\n收发文件与文字都在同一个会话里。',
                   ),
                 ),
-              const SizedBox(height: Ls.navSpace),
+              SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
             ],
           ),
         );

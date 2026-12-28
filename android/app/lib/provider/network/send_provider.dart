@@ -38,6 +38,21 @@ import 'package:uuid/uuid.dart';
 const _uuid = Uuid();
 final _logger = Logger('Send');
 
+/// Per-file terminal result for one chat send. Background sessions are removed
+/// from [sendProvider] on success, so callers must not infer success from
+/// whether a session key still exists.
+class SendOutcome {
+  final bool success;
+  final List<bool> fileSuccess;
+  final String message;
+
+  const SendOutcome({required this.success, required this.fileSuccess, this.message = ''});
+
+  const SendOutcome.failed(this.message)
+      : success = false,
+        fileSuccess = const [];
+}
+
 /// This provider manages sending files to other devices.
 ///
 /// In contrast to [serverProvider], this provider does not manage a server.
@@ -48,6 +63,28 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
 
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
+
+  final Map<String, SendOutcome> _outcomes = {};
+
+  SendOutcome outcomeFor(String sessionId) {
+    final recorded = _outcomes.remove(sessionId);
+    if (recorded != null) return recorded;
+    final session = state[sessionId];
+    if (session == null) return const SendOutcome.failed('发送已取消或会话已关闭');
+    return _deriveOutcome(session);
+  }
+
+  SendOutcome _deriveOutcome(SendSessionState session) {
+    final transfers = ref.read(fileTransferProvider);
+    final perFile = [
+      for (final fileId in session.files.keys)
+        transfers.getStatus(sessionId: session.sessionId, fileId: fileId) == FileStatus.finished,
+    ];
+    final allFilesDone = perFile.isNotEmpty && perFile.every((done) => done);
+    final ok = session.status == SessionStatus.finished && allFilesDone;
+    final message = session.errorMessage ?? (ok ? '' : '传输未完成，请检查失败的文件');
+    return SendOutcome(success: ok, fileSuccess: perFile, message: message);
+  }
 
   /// Cancel tokens of the running checksum calculations.
   /// Session ID -> Cancel token
@@ -89,11 +126,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required Device target,
     required List<CrossFile> files,
     required bool background,
+    String? requestedSessionId,
   }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
-    final sessionId = _uuid.v4();
+    final sessionId = requestedSessionId ?? _uuid.v4();
+    _outcomes.remove(sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
     // The ids are assigned upfront, so the checksums calculated below
@@ -409,15 +448,21 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
 
     if (fileMap.isEmpty) {
-      // receiver has nothing selected
+      // A single text preview is a chat message: 204/empty is the expected
+      // "delivered" response. For ordinary files, accepting zero files is a
+      // failure and must never mark the bubbles as delivered.
+      final previewOnly = requestState.files.length == 1 && requestState.files.values.single.file.preview != null;
+      _outcomes[sessionId] = SendOutcome(success: previewOnly, fileSuccess: [previewOnly], message: previewOnly ? '' : '对方没有接收文件');
       state = state.updateSession(
         sessionId: sessionId,
         state: (s) => s?.copyWith(
-          status: SessionStatus.finished,
+          status: previewOnly ? SessionStatus.finished : SessionStatus.finishedWithErrors,
+          errorMessage: previewOnly ? null : '对方没有接收文件',
+          endTime: DateTime.now().millisecondsSinceEpoch,
         ),
       );
 
-      if (state[sessionId]?.background == false) {
+      if (previewOnly && state[sessionId]?.background == false) {
         // Pop back to the existing HomePage instead of pushing a new one:
         // a second HomePage attaches a second PageView to the shared PageController,
         // and removing routes without animation orphans a hero in flight.
@@ -425,7 +470,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ref.global.dispatch(NavigateAction.popUntilRoot());
       }
 
-      closeSession(sessionId);
+      if (previewOnly || state[sessionId]?.background == true) {
+        closeSession(sessionId);
+      }
       return;
     }
 
@@ -573,6 +620,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     } else {
       final hasError = ref.read(fileTransferProvider).getStatuses(sessionId).any((status) => status == FileStatus.failed);
       if (!hasError && sessionState.background == true) {
+        state = state.updateSession(
+          sessionId: sessionId,
+          state: (s) => s?.copyWith(status: SessionStatus.finished, endTime: DateTime.now().millisecondsSinceEpoch),
+        );
         // close session because everything is fine and it is in background
         closeSession(sessionId);
         _logger.info('Transfer finished and session removed.');
@@ -841,6 +892,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     if (sessionState == null) {
       return;
     }
+    _outcomes.putIfAbsent(sessionId, () => _deriveOutcome(sessionState));
     TransferNotification.stop(sessionId);
     _hashCancelTokens.remove(sessionId)?.cancel();
     _prepareUploadCancelTokens.remove(sessionId)?.cancel();

@@ -7,51 +7,138 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use bytes::Bytes;
 use futures_util::Stream;
-use reqwest::{Client, Identity};
+use reqwest::Client;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::WebPkiServerVerifier;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::{CertificateError, DigitallySignedStruct, Error as TlsError, OtherError, RootCertStore, SignatureScheme};
 
 use crate::model::*;
 
-/// 访问开启「加密传输」的对端时需要的客户端证书（双向 TLS）。
-/// 未设置时所有请求走普通 HTTP / 只校验服务端。
-static IDENTITY: OnceLock<Identity> = OnceLock::new();
+/// DER certificate + PKCS#8 key used as the client identity for mTLS.
+static IDENTITY_DER: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
 
-pub fn set_identity(pem: String) {
-    if let Ok(id) = Identity::from_pem(pem.as_bytes()) {
-        let _ = IDENTITY.set(id);
+pub fn set_identity(cert_der: Vec<u8>, key_der: Vec<u8>) {
+    let _ = IDENTITY_DER.set((cert_der, key_der));
+}
+
+struct RejectedCert(String);
+
+impl std::fmt::Display for RejectedCert {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
-fn with_identity(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
-    match IDENTITY.get() {
-        Some(id) => b.identity(id.clone()),
-        None => b,
+impl std::fmt::Debug for RejectedCert {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
-pub fn http() -> Client {
-    with_identity(
-        Client::builder()
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true)
-            .connect_timeout(Duration::from_secs(4))
-            .timeout(Duration::from_secs(6 * 60 * 60))
-            .user_agent("LanSend/1.5"),
-    )
-    .build()
-    .expect("build http client")
+impl std::error::Error for RejectedCert {}
+
+fn reject(reason: String) -> TlsError {
+    TlsError::InvalidCertificate(CertificateError::Other(OtherError(Arc::new(RejectedCert(reason)))))
 }
 
-fn quick() -> Client {
-    with_identity(
-        Client::builder()
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true)
-            .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(5))
-            .user_agent("LanSend/1.5"),
-    )
-    .build()
-    .expect("build http client")
+/// Verifies the peer's self-signed certificate and, when known, pins its SHA-256
+/// fingerprint. Hostname verification is intentionally replaced by the pin.
+struct PinnedServerCertVerifier {
+    inner: Arc<dyn ServerCertVerifier>,
+    expected_fingerprint: Option<String>,
+}
+
+impl PinnedServerCertVerifier {
+    fn try_new(own_cert_der: &[u8], expected_fingerprint: Option<&str>) -> Result<Self> {
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(own_cert_der.to_vec()))?;
+        Ok(Self {
+            inner: WebPkiServerVerifier::builder(Arc::new(roots)).build()?,
+            expected_fingerprint: expected_fingerprint.map(str::to_ascii_uppercase),
+        })
+    }
+}
+
+impl std::fmt::Debug for PinnedServerCertVerifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PinnedServerCertVerifier").finish()
+    }
+}
+
+impl ServerCertVerifier for PinnedServerCertVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, TlsError> {
+        crate::tls::validate_self_signed(end_entity.as_ref())
+            .map_err(|e| reject(format!("server certificate is not valid: {e}")))?;
+        if let Some(expected) = &self.expected_fingerprint {
+            use sha2::{Digest, Sha256};
+            let actual = hex::encode_upper(Sha256::digest(end_entity.as_ref()));
+            if &actual != expected {
+                return Err(reject(format!(
+                    "server certificate fingerprint mismatch: expected {expected}, got {actual}"
+                )));
+            }
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, TlsError> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, TlsError> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
+fn build_client(expected_fingerprint: Option<&str>, connect_timeout: Duration, total_timeout: Option<Duration>) -> Client {
+    let (cert_der, key_der) = IDENTITY_DER
+        .get()
+        .expect("client TLS identity must be loaded before network requests");
+    let verifier = PinnedServerCertVerifier::try_new(cert_der, expected_fingerprint)
+        .expect("build pinned certificate verifier");
+    let mut tls_config = rustls::ClientConfig::builder()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_client_auth_cert(
+            vec![CertificateDer::from(cert_der.clone())],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der.clone())),
+        )
+        .expect("build client TLS config");
+    tls_config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let mut builder = Client::builder()
+        .use_preconfigured_tls(tls_config)
+        .connect_timeout(connect_timeout)
+        .user_agent("LanSend/1.7");
+    if let Some(timeout) = total_timeout {
+        builder = builder.timeout(timeout);
+    }
+    builder.build().expect("build http client")
+}
+
+fn quick(dev: &Device) -> Client {
+    build_client(Some(&dev.id), Duration::from_secs(3), Some(Duration::from_secs(5)))
 }
 
 fn err_chain(e: &dyn std::error::Error) -> String {
@@ -66,12 +153,32 @@ fn err_chain(e: &dyn std::error::Error) -> String {
 
 /// Probe a peer: try HTTPS first (LocalSend default), then HTTP.
 pub async fn probe(ip: &str, port: u16) -> Result<(Info, String)> {
+    probe_with_pin(ip, port, None).await
+}
+
+/// Probe with an expected certificate fingerprint (from multicast/manual hint).
+pub async fn probe_with_pin(ip: &str, port: u16, expected: Option<&str>) -> Result<(Info, String)> {
     let mut errs: Vec<String> = Vec::new();
     for proto in ["https", "http"] {
         let url = format!("{}://{}:{}/api/localsend/v2/info", proto, ip, port);
-        match quick().get(&url).send().await {
+        let pin = if proto == "https" { expected } else { None };
+        match build_client(pin, Duration::from_secs(3), Some(Duration::from_secs(5)))
+            .get(&url)
+            .send()
+            .await
+        {
             Ok(resp) if resp.status().is_success() => match resp.json::<Info>().await {
-                Ok(info) => return Ok((info, proto.to_string())),
+                Ok(info) => {
+                    if proto == "https" {
+                        if let Some(expected) = expected {
+                            if !info.fingerprint.eq_ignore_ascii_case(expected) {
+                                errs.push("设备信息里的指纹与 TLS 证书不一致".to_string());
+                                continue;
+                            }
+                        }
+                    }
+                    return Ok((info, proto.to_string()));
+                }
                 Err(e) => errs.push(format!("解析设备信息失败: {}", err_chain(&e))),
             },
             Ok(resp) => errs.push(format!("{proto} 对方返回 {}", resp.status())),
@@ -83,7 +190,7 @@ pub async fn probe(ip: &str, port: u16) -> Result<(Info, String)> {
 
 pub async fn register(dev: &Device, me: &Info) -> Result<()> {
     let url = format!("{}/api/localsend/v2/register", dev.base_url());
-    let resp = quick().post(&url).json(me).send().await?;
+    let resp = quick(dev).post(&url).json(me).send().await?;
     if !resp.status().is_success() {
         return Err(anyhow!("register {}", resp.status()));
     }
@@ -104,7 +211,12 @@ pub async fn prepare_upload(
         ),
         None => format!("{}/api/localsend/v2/prepare-upload", dev.base_url()),
     };
-    let resp = quick().post(&url).json(req).send().await?;
+    // Waiting for a human to accept is expected to take minutes, not 5 seconds.
+    let resp = build_client(Some(&dev.id), Duration::from_secs(4), Some(Duration::from_secs(300)))
+        .post(&url)
+        .json(req)
+        .send()
+        .await?;
     let status = resp.status();
     if status == reqwest::StatusCode::NO_CONTENT {
         // LocalSend 1.19 系对「接受 0 个文件」（聊天消息直接进聊天流、或全部拒收）
@@ -147,6 +259,8 @@ pub async fn prepare_upload(
         })
     } else if status == reqwest::StatusCode::UNAUTHORIZED {
         Err(anyhow!("需要 PIN 码：对方开启了接收保护"))
+    } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        Err(anyhow!("PIN 尝试次数过多，请稍后再试"))
     } else if status == reqwest::StatusCode::FORBIDDEN {
         Err(anyhow!("对方拒绝接收"))
     } else if status == reqwest::StatusCode::CONFLICT {
@@ -162,7 +276,7 @@ pub async fn cancel_upload(dev: &Device, session_id: &str) {
         dev.base_url(),
         urlencoding::encode(session_id)
     );
-    let _ = quick().post(&url).send().await;
+    let _ = quick(dev).post(&url).send().await;
 }
 
 struct ProgressStream<S> {
@@ -220,7 +334,9 @@ pub async fn upload_file(
         use tokio::io::AsyncSeekExt;
         file.seek(std::io::SeekFrom::Start(offset)).await?;
     }
-    let reader = tokio_util::io::ReaderStream::new(file);
+    use tokio::io::AsyncReadExt;
+    let limited = file.take(rest);
+    let reader = tokio_util::io::ReaderStream::new(limited);
     let stream = ProgressStream {
         inner: reader,
         total: size,
@@ -229,7 +345,7 @@ pub async fn upload_file(
         cb: on_progress.clone(),
     };
     let body = reqwest::Body::wrap_stream(stream);
-    let mut req = http()
+    let mut req = build_client(Some(&dev.id), Duration::from_secs(4), Some(Duration::from_secs(6 * 60 * 60)))
         .post(&url)
         .header("Content-Type", "application/octet-stream")
         .header("Content-Length", rest.to_string());
@@ -240,9 +356,13 @@ pub async fn upload_file(
     if !resp.status().is_success() {
         let code = resp.status();
         let detail = resp.text().await.unwrap_or_default();
-        // 409 是对端「收到字节但算出来的 SHA-256 不一致」（我们和官方 1.19 都这么回）
-        if code.as_u16() == 409 || detail.contains("checksum") {
+        // v2.2: 422 = checksum mismatch, 409 = another session is active.
+        // Accept the legacy 409+checksum body for older peers.
+        if code.as_u16() == 422 || (code.as_u16() == 409 && detail.contains("checksum")) {
             return Err(anyhow!("文件校验失败：对端 SHA-256 与本地不一致"));
+        }
+        if code.as_u16() == 409 {
+            return Err(anyhow!("对方忙碌中，请稍后再试"));
         }
         if detail.trim().is_empty() {
             return Err(anyhow!("传输失败 ({code})"));
@@ -257,7 +377,7 @@ pub async fn upload_file(
 /// 官方 LocalSend、闪电藤、虾传这类标准客户端没有这个端点，会 404，返回 false。
 pub async fn has_ext(dev: &Device) -> bool {
     let url = format!("{}/api/linsend/ping", dev.base_url());
-    match quick()
+    match quick(dev)
         .get(&url)
         .timeout(Duration::from_millis(1500))
         .send()
@@ -279,22 +399,15 @@ pub async fn send_text(dev: &Device, me: &Info, text: &str, pin: Option<&str>) -
         None => format!("{}/api/linsend/message", dev.base_url()),
     };
     let body = serde_json::json!({ "info": me, "text": text, "ts": crate::util::now_ms() });
-    let resp = quick().post(&url).json(&body).send().await?;
+    let resp = quick(dev).post(&url).json(&body).send().await?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         return Err(anyhow!("需要 PIN 码：对方开启了接收保护"));
     }
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(anyhow!("PIN 尝试次数过多，请稍后再试"));
+    }
     if !resp.status().is_success() {
         return Err(anyhow!("消息发送失败 ({})", resp.status()));
-    }
-    Ok(())
-}
-
-pub async fn send_clipboard(dev: &Device, me: &Info, text: &str) -> Result<()> {
-    let url = format!("{}/api/linsend/clipboard", dev.base_url());
-    let body = serde_json::json!({ "info": me, "text": text, "ts": crate::util::now_ms() });
-    let resp = quick().post(&url).json(&body).send().await?;
-    if !resp.status().is_success() {
-        return Err(anyhow!("剪贴板同步失败 ({})", resp.status()));
     }
     Ok(())
 }

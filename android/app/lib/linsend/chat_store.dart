@@ -169,8 +169,9 @@ class ChatStore extends ChangeNotifier {
         for (final list in _messages.values) {
           list.sort((a, b) => a.time.compareTo(b.time));
           for (final m in list) {
-            // 上次进程被杀时还在「接收中」的来件，已经不可能继续了
-            if (!m.outgoing && m.kind == ChatMessageKind.file && m.status == ChatMessageStatus.sending) {
+            // 上次进程被杀时还停在「发送中」的消息都不可能自动续传：
+            // 入站文件、出站文字和出站文件统一恢复为可重试的失败态。
+            if (m.status == ChatMessageStatus.sending) {
               m.status = ChatMessageStatus.failed;
             }
           }
@@ -178,6 +179,16 @@ class ChatStore extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('ChatStore.load failed: $e');
+      peers.clear();
+      _messages.clear();
+      // Preserve a corrupt file for recovery instead of overwriting it on the
+      // next save.
+      final broken = _file;
+      if (broken != null && broken.existsSync()) {
+        try {
+          broken.renameSync('${broken.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}');
+        } catch (_) {}
+      }
     }
     _loaded = true;
     notifyListeners();
@@ -290,6 +301,17 @@ class ChatStore extends ChangeNotifier {
   }
 
   Future<void> save() async {
+    // addMessage() is synchronous and can run before the cold-start read has
+    // finished (e.g. system share auto-send). Never overwrite chat.json with a
+    // partially loaded in-memory map: wait for load, then save the full state.
+    if (!_loaded) {
+      final pending = _loading;
+      if (pending != null) {
+        await pending;
+      } else {
+        await load();
+      }
+    }
     if (_file == null) return;
     _dirty = true;
     if (_saving) return; // 已有一个写循环在跑，它会补写最新的 dirty 状态

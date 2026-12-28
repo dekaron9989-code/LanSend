@@ -90,7 +90,10 @@ function FileRow({
   onOpen: (p: string) => void;
   onReveal: (p: string) => void;
 }) {
-  const sending = file.status === "sending" || (state === "sending" && file.status !== "done");
+  const sending =
+    file.status === "sending" ||
+    (state === "sending" && file.status !== "done") ||
+    (state === "receiving" && file.status !== "done" && file.status !== "failed");
   const pct = file.size > 0 ? Math.min(100, Math.round((file.transferred / file.size) * 100)) : 0;
   // 速度/剩余时间：进度事件约 8fps 推过来，这里按 400ms 采样做一次指数平滑，避免数字乱跳
   const sample = useRef({ sent: 0, t: 0, speed: 0 });
@@ -115,17 +118,24 @@ function FileRow({
   const rest = Math.max(0, file.size - file.transferred);
   const eta = speed > 1 ? rest / speed : 0;
   const speedText = speed > 1 ? `${humanSize(speed)}/s` : "";
+  const etaTotal = Math.round(eta);
   const etaText =
     eta > 0 && eta < 86400
       ? eta >= 60
-        ? `${Math.floor(eta / 60)}:${String(Math.round(eta % 60)).padStart(2, "0")}`
-        : `${Math.max(1, Math.round(eta))} 秒`
+        ? `${Math.floor(etaTotal / 60)}:${String(etaTotal % 60).padStart(2, "0")}`
+        : `${Math.max(1, etaTotal)} 秒`
       : "";
   const failed = file.status === "failed" || state === "failed";
   const done = file.status === "done";
   const kind = fileKind(file.name);
   const isImage = isImageName(file.name);
   const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [file.status, file.path]);
+  useEffect(() => {
+    if (!sending) sample.current = { sent: 0, t: 0, speed: 0 };
+  }, [sending]);
   // 发出的气泡是渐变紫底，写死的深色语义 token 会糊在紫底上，改成跟随气泡前景色
   const chip = out ? "bg-black/15 text-[color:var(--accent-fg)]" : kind.tint;
   const meta = out ? "text-[color:var(--accent-fg)] opacity-75" : "text-ink-mute";
@@ -135,14 +145,13 @@ function FileRow({
   const open = () => onOpen(file.path);
 
   // 图片：直接铺一张缩略图，单击/双击都能打开；缩略图加载失败时退回普通文件行
-  if (isImage && !broken && !sending) {
+  if (isImage && !broken && file.status === "done") {
     return (
       <div className="py-0.5">
         <button
           type="button"
           onClick={open}
-          onDoubleClick={open}
-          title="点击或双击打开原图"
+          title="点击打开原图"
           className="block rounded-[12px] overflow-hidden bg-black/10 max-w-[300px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
           <img
@@ -168,7 +177,9 @@ function FileRow({
   return (
     <div
       className="flex items-center gap-2.5 py-0.5 w-fit min-w-[236px] max-w-[344px]"
-      onDoubleClick={() => done && open()}
+      onDoubleClick={(e) => {
+        if (done && !(e.target as Element).closest("button")) open();
+      }}
       title={done ? "双击打开" : undefined}
     >
       <span className={`h-9 w-9 shrink-0 rounded-[11px] flex items-center justify-center ${chip}`}>
@@ -181,7 +192,9 @@ function FileRow({
         <span className={`num mt-0.5 block text-[11.5px] ${meta}`}>
           {humanSize(file.size)}
           {sending &&
-            ` · ${pct}%${speedText ? ` · ${speedText}` : ""}${etaText ? ` · 剩 ${etaText}` : ""}`}
+            (file.transferred === 0
+              ? ` · ${state === "receiving" ? "等待接收…" : "准备中…"}`
+              : ` · ${pct}%${speedText ? ` · ${speedText}` : ""}${etaText ? ` · 剩 ${etaText}` : ""}`)}
           {done && " · 已完成"}
           {failed && <span className="text-danger"> · 失败</span>}
         </span>
@@ -265,7 +278,7 @@ function Bubble({
               : "in-bubble text-ink rounded-[16px] bubble-in shadow-hair",
           ].join(" ")}
         >
-          {msg.kind === "text" && (
+          {(msg.kind === "text" || msg.kind === "clipboard") && (
             <div className="whitespace-pre-wrap break-words selectable">{msg.text}</div>
           )}
           {msg.kind === "file" &&
@@ -288,7 +301,7 @@ function Bubble({
               className="text-[11px] text-danger cursor-default"
               title={msg.err || "发送失败"}
             >
-              发送失败
+              {out ? "发送失败" : "接收失败"}
             </span>
           )}
           {failed && out && (msg.kind === "file" || msg.files.length > 0) && (
@@ -301,13 +314,18 @@ function Bubble({
           )}
           {msg.kind !== "file" && (
             <button
-              className="text-[11px] text-ink-mute hover:text-accent transition-all flex items-center gap-0.5 opacity-0 group-hover/bubble:opacity-100"
+              className="text-[11px] text-ink-mute hover:text-accent transition-all flex items-center gap-0.5 opacity-0 group-hover/bubble:opacity-100 group-focus-within/bubble:opacity-100 focus-visible:opacity-100"
               onClick={() => onCopy(msg.text)}
             >
               <IconCopy size={11} /> 复制
             </button>
           )}
         </div>
+        {failed && !!msg.err && (
+          <div className="mt-1 px-1 max-w-[320px] text-[11px] leading-relaxed text-danger break-words" role="status">
+            {msg.err}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -412,15 +430,30 @@ export default function Chat({
   const [menu, setMenu] = useState<"more" | "clip" | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const stickToBottomRef = useRef(true);
   const draftKey = device?.id ?? "";
   const brand = device ? brandOf(device) : null;
   const text = drafts[draftKey] ?? "";
   const setText = (v: string) => setDrafts((d) => ({ ...d, [draftKey]: v }));
+  const lastState = messages[messages.length - 1]?.state;
 
   useEffect(() => {
+    stickToBottomRef.current = true;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, device?.id, messages[messages.length - 1]?.state]);
+  }, [device?.id]);
+
+  useEffect(() => {
+    if (!stickToBottomRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, lastState]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (el && !text) el.style.height = "auto";
+  }, [text, draftKey]);
 
   /* 缩略图/长文件名加载完会把列表撑高：只要用户原本就贴着底部，就继续跟随，
      否则别抢走他正在往上翻的历史 */
@@ -429,7 +462,7 @@ export default function Chat({
     const inner = contentRef.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
+      if (stickToBottomRef.current && el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
         el.scrollTop = el.scrollHeight;
       }
     });
@@ -566,7 +599,14 @@ export default function Chat({
         </div>
       </header>
 
-      <ScrollShadow ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-5">
+      <ScrollShadow
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-5 py-5"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
         <div ref={contentRef} className="min-h-full">
           {messages.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center text-center">
@@ -622,6 +662,7 @@ export default function Chat({
               只留一层纯色底（--field），焦点时才出现 1px 强调色环 */}
           <div className="composer-field flex-1 min-w-0 rounded-[14px] bg-[var(--field)] focus-within:shadow-[0_0_0_1px_var(--accent)]">
             <textarea
+              ref={textareaRef}
               value={text}
               rows={1}
               placeholder={`发消息给 ${device.alias}，Enter 发送 / Shift+Enter 换行`}
@@ -633,6 +674,7 @@ export default function Chat({
                 el.style.height = `${Math.min(el.scrollHeight, 124)}px`;
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   send();

@@ -159,7 +159,19 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
           payload: payload,
         );
         if (!mounted) return;
-        final device = response.toDevice(ip, port, https);
+        // register() just succeeded over this exact channel, so it is reachable
+        // outbound. The default `untested` made a valid manual connection look offline.
+        final device = response.toDevice(ip, port, https).copyWith(
+          channels: [
+            HttpChannel(
+              host: ip,
+              port: port,
+              https: https,
+              outbound: ChannelOutbound.reachable,
+              inbound: DateTime.now(),
+            ),
+          ],
+        );
         setState(() {
           _sHandshake = https ? LsStepState.ok : LsStepState.warn;
           _dHandshake = https ? 'HTTPS 加密通道建立成功' : 'HTTPS 失败，已退回 HTTP（明文）';
@@ -193,9 +205,12 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
+    // The shared bottom sheet already applies the keyboard inset. Adding it a
+    // second time pushed the connect button off-screen; allow scrolling instead.
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -330,7 +345,8 @@ class _LsConnectSheetState extends State<LsConnectSheet> with Refena {
               ),
             ],
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

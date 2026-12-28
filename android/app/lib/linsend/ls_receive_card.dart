@@ -31,7 +31,14 @@ class _LsReceivePageState extends State<LsReceivePage> with Refena {
     final ls = LsColor.of(context);
     final data = context.ref.watch(widget.vm);
     if (data.status == null && data.message == null) {
-      return const SizedBox.shrink();
+      // The session ended (declined, canceled or finished): close this opaque
+      // route on the next frame instead of leaving a blank full-screen page.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final nav = Navigator.of(context);
+        if (nav.canPop()) nav.pop();
+      });
+      return const PopScope(canPop: true, child: SizedBox.shrink());
     }
     final sender = data.sender;
     final files = data.files;
@@ -49,9 +56,10 @@ class _LsReceivePageState extends State<LsReceivePage> with Refena {
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Container(
@@ -184,6 +192,7 @@ class _LsReceivePageState extends State<LsReceivePage> with Refena {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -3,8 +3,100 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-use rustls::ServerConfig;
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::server::WebPkiClientVerifier;
+use rustls::{
+    DigitallySignedStruct, DistinguishedName, Error as TlsError, RootCertStore, ServerConfig, SignatureScheme,
+};
 use sha2::{Digest, Sha256};
+use std::fmt;
+
+pub(crate) fn validate_self_signed(cert_der: &[u8]) -> Result<(), String> {
+    use x509_parser::asn1_rs::FromDer;
+    let (_, cert) = x509_parser::certificate::X509Certificate::from_der(cert_der)
+        .map_err(|e| format!("证书解析失败: {e}"))?;
+    if !cert.validity.is_valid() {
+        return Err("证书不在有效期内".to_string());
+    }
+    cert.verify_signature(None)
+        .map_err(|e| format!("证书签名无效: {e}"))?;
+    Ok(())
+}
+
+/// LocalSend peers use self-signed certificates, so there is no CA to chain to.
+/// We still validate the X.509 structure/time/signature and bind the DER SHA-256
+/// to the claimed device fingerprint at the HTTP layer.
+struct SelfSignedClientVerifier {
+    inner: Arc<dyn ClientCertVerifier>,
+}
+
+impl SelfSignedClientVerifier {
+    fn new(server_cert_der: &[u8]) -> Result<Self> {
+        // The inner verifier is only used for TLS 1.2/1.3 signature checks.
+        let mut roots = RootCertStore::empty();
+        roots.add(CertificateDer::from(server_cert_der.to_vec()))?;
+        let inner = WebPkiClientVerifier::builder(Arc::new(roots)).build()?;
+        Ok(Self { inner })
+    }
+}
+
+impl fmt::Debug for SelfSignedClientVerifier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SelfSignedClientVerifier").finish()
+    }
+}
+
+impl ClientCertVerifier for SelfSignedClientVerifier {
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        true
+    }
+
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        // Peers use self-signed certificates with different CNs (LanSend vs
+        // LocalSend). Sending our CN as an "acceptable CA" hint can make a
+        // rustls client omit its certificate entirely; an empty hint list
+        // lets every configured self-signed identity be presented and then
+        // checked by validate_self_signed + the HTTP fingerprint binding.
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        cert: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<ClientCertVerified, TlsError> {
+        validate_self_signed(cert.as_ref())
+            .map_err(|_| TlsError::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))?;
+        Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, TlsError> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, TlsError> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
 
 /// 生成 RSA-2048 自签证书，这是 LocalSend 家族的「标准身份格式」。
 ///
@@ -54,59 +146,29 @@ pub fn ensure_cert(dir: &Path) -> Result<(Arc<ServerConfig>, String)> {
         }
     };
 
-    let fingerprint = hex::encode(Sha256::digest(&cert_der));
+    let fingerprint = hex::encode_upper(Sha256::digest(&cert_der));
+    let verifier = SelfSignedClientVerifier::new(&cert_der)?;
     let certs = vec![CertificateDer::from(cert_der)];
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
     let config = ServerConfig::builder()
-        .with_no_client_auth()
+        .with_client_cert_verifier(Arc::new(verifier))
         .with_single_cert(certs, key)?;
     Ok((Arc::new(config), fingerprint))
 }
 
-/// 把本地证书打成 PEM（证书 + PKCS#8 私钥），用作访问对端 HTTPS 时的「客户端证书」。
-/// LocalSend 系（官方 LocalSend / 闪电藤 / 邻传手机版）开启「加密传输」后是双向 TLS：
-/// 服务端会下发 CertificateRequest，客户端不带证书会被拒（TLS alert 116 certificate required），
-/// 表现为 TCP 能连上、但 HTTP 请求直接失败。带上本机自签证书即可正常互通。
-pub fn client_identity_pem(dir: &Path) -> Option<String> {
-    let cert = std::fs::read(dir.join("cert.der")).ok()?;
-    let key = std::fs::read(dir.join("key.der")).ok()?;
-    Some(format!(
-        "{}{}",
-        pem_block("CERTIFICATE", &cert),
-        pem_block("PRIVATE KEY", &key)
-    ))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn pem_block(label: &str, der: &[u8]) -> String {
-    let b64 = base64(der);
-    let mut out = String::with_capacity(b64.len() + 64);
-    out.push_str(&format!("-----BEGIN {label}-----\n"));
-    for chunk in b64.as_bytes().chunks(64) {
-        out.push_str(std::str::from_utf8(chunk).unwrap_or_default());
-        out.push('\n');
+    #[test]
+    fn generated_rsa_identity_passes_self_signed_validation() {
+        let (cert, key) = generate_rsa_identity().expect("generate identity");
+        validate_self_signed(&cert).expect("self-signed cert should validate");
+        assert_eq!(cert_fingerprint_for_test(&cert).len(), 64);
+        assert!(!key.is_empty());
     }
-    out.push_str(&format!("-----END {label}-----\n"));
-    out
-}
 
-fn base64(data: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
-        out.push(T[((n >> 18) & 63) as usize] as char);
-        out.push(T[((n >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(T[((n >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(T[(n & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
+    fn cert_fingerprint_for_test(cert: &[u8]) -> String {
+        hex::encode_upper(Sha256::digest(cert))
     }
-    out
 }

@@ -85,7 +85,7 @@ class LsColor {
     accent: Color(0xFF5B5BF5),
     accentSoft: Color(0xFFE9E9FE),
     bubbleIn: Color(0xFFFFFFFF),
-    bubbleOut: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+    bubbleOut: [Color(0xFF4F46E5), Color(0xFF6D28D9)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -102,7 +102,7 @@ class LsColor {
     accent: Color(0xFF8B8CF7),
     accentSoft: Color(0xFF23243A),
     bubbleIn: Color(0xFF1D222B),
-    bubbleOut: [Color(0xFF4F46E5), Color(0xFF7C3AED)],
+    bubbleOut: [Color(0xFF4338CA), Color(0xFF5B21B6)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -120,7 +120,7 @@ class LsColor {
     accent: Color(0xFF0E7490),
     accentSoft: Color(0xFFE0F2F7),
     bubbleIn: Color(0xFFFFFFFF),
-    bubbleOut: [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+    bubbleOut: [Color(0xFF0369A1), Color(0xFF0E7490)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -137,7 +137,7 @@ class LsColor {
     accent: Color(0xFF38BDF8),
     accentSoft: Color(0xFF16303B),
     bubbleIn: Color(0xFF16242A),
-    bubbleOut: [Color(0xFF0284C7), Color(0xFF06B6D4)],
+    bubbleOut: [Color(0xFF075985), Color(0xFF0E7490)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -155,7 +155,7 @@ class LsColor {
     accent: Color(0xFFB45309),
     accentSoft: Color(0xFFFDECD8),
     bubbleIn: Color(0xFFFFFFFF),
-    bubbleOut: [Color(0xFFF59E0B), Color(0xFFEA580C)],
+    bubbleOut: [Color(0xFFB45309), Color(0xFF9A3412)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -172,7 +172,7 @@ class LsColor {
     accent: Color(0xFFFBBF24),
     accentSoft: Color(0xFF2E2415),
     bubbleIn: Color(0xFF221F17),
-    bubbleOut: [Color(0xFFD97706), Color(0xFFC2410C)],
+    bubbleOut: [Color(0xFFB45309), Color(0xFF9A3412)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -225,7 +225,7 @@ class LsColor {
     accent: Color(0xFF6C5CE7),
     accentSoft: Color(0xFFE9E7FF),
     bubbleIn: Color(0xFFFFFFFF),
-    bubbleOut: [Color(0xFF7C6CFF), Color(0xFFFF6FB5)],
+    bubbleOut: [Color(0xFF5B4BD6), Color(0xFFB03A7A)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -243,8 +243,8 @@ class LsColor {
     accent: Color(0xFF2CEBFF),
     accentSoft: Color(0xFF0C2A3A),
     bubbleIn: Color(0xFF0D1526),
-    bubbleOut: [Color(0xFF2CEBFF), Color(0xFF7A4DFF)],
-    bubbleOutText: Color(0xFFE8F3FF),
+    bubbleOut: [Color(0xFF6D28D9), Color(0xFF4C1D95)],
+    bubbleOutText: Color(0xFFFFFFFF),
   );
 
   // ---------------------------------------------------------------- F · 像素电报
@@ -315,7 +315,7 @@ class LsColor {
     accent: Color(0xFF3F7E92),
     accentSoft: Color(0xFFE2EFF3),
     bubbleIn: Color(0xFFFFFFFF),
-    bubbleOut: [Color(0xFF3F7E92), Color(0xFF68A8A2)],
+    bubbleOut: [Color(0xFF2F6475), Color(0xFF3F7E78)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 
@@ -369,7 +369,7 @@ class LsColor {
     accent: Color(0xFF3E63DD),
     accentSoft: Color(0xFFE4EBFE),
     bubbleIn: Color(0xFFEDF1FA),
-    bubbleOut: [Color(0xFF3E63DD), Color(0xFF6E93F0)],
+    bubbleOut: [Color(0xFF2F4FC0), Color(0xFF3E63DD)],
     bubbleOutText: Color(0xFFFFFFFF),
   );
 

@@ -151,6 +151,23 @@ class _LsQrScanPageState extends State<LsQrScanPage> with WidgetsBindingObserver
   }
 
   Future<void> _boot() async {
+    if (!mounted) return;
+    final old = _controller;
+    _controller = null;
+    if (old != null) {
+      try {
+        await old.dispose();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _starting = true;
+      _denied = false;
+      _found = false;
+      _error = null;
+      _streaming = false;
+      _hint = null;
+    });
     final status = await Permission.camera.request();
     if (!mounted) return;
     if (!status.isGranted) {
@@ -176,25 +193,40 @@ class _LsQrScanPageState extends State<LsQrScanPage> with WidgetsBindingObserver
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
+      _controller = controller;
       await controller.initialize();
       if (!mounted) {
+        if (identical(_controller, controller)) _controller = null;
         await controller.dispose();
         return;
       }
       await controller.setFlashMode(FlashMode.off);
       await _startStream(controller);
       setState(() {
-        _controller = controller;
         _starting = false;
         _error = null;
       });
     } on CameraException catch (e) {
+      final controller = _controller;
+      _controller = null;
+      if (controller != null) {
+        try {
+          await controller.dispose();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _starting = false;
         _error = e.description ?? e.code;
       });
     } catch (e) {
+      final controller = _controller;
+      _controller = null;
+      if (controller != null) {
+        try {
+          await controller.dispose();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _starting = false;

@@ -33,8 +33,23 @@ type Props = {
 function preview(msg?: Message): string {
   if (!msg) return "点击开始聊天与传输";
   if (msg.kind === "file") {
-    if (msg.files.length === 1) return `${msg.dir === "out" ? "已发送" : "收到"} ${msg.files[0].name}`;
-    return `${msg.dir === "out" ? "已发送" : "收到"} ${msg.files.length} 个文件（${humanSize(
+    const out = msg.dir === "out";
+    const prefix =
+      msg.state === "failed"
+        ? out
+          ? "发送失败"
+          : "接收失败"
+        : msg.state === "sending"
+          ? "正在发送"
+          : msg.state === "receiving"
+            ? "正在接收"
+            : msg.state === "offered"
+              ? "等待接收"
+              : out
+                ? "已发送"
+                : "收到";
+    if (msg.files.length === 1) return `${prefix} ${msg.files[0].name}`;
+    return `${prefix} ${msg.files.length} 个文件（${humanSize(
       msg.files.reduce((s, f) => s + f.size, 0)
     )}）`;
   }

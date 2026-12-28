@@ -26,6 +26,7 @@ import java.util.TimeZone
 
 
 private const val CHANNEL = "com.lanshare.app/lanshare"
+private const val LEGACY_CHANNEL = "org.localsend.localsend_app/localsend"
 private const val REQUEST_CODE_PICK_DIRECTORY = 1
 private const val REQUEST_CODE_PICK_DIRECTORY_PATH = 2
 private const val REQUEST_CODE_PICK_FILE = 3
@@ -78,10 +79,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            CHANNEL
-        ).setMethodCallHandler { call, result ->
+        val handler = MethodChannel.MethodCallHandler { call, result ->
             when (call.method) {
                 "pickDirectory" -> {
                     pendingResult = result
@@ -145,6 +143,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // packages/localsend_isolates still uses the upstream channel name for
+        // SAF file descriptors, file creation and media scanning. Register both
+        // names against the same implementation so the app and isolate layers
+        // can never drift apart again.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler(handler)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LEGACY_CHANNEL).setMethodCallHandler(handler)
     }
 
     /// Resolves a file name inside a SAF tree/document to its current document URI.

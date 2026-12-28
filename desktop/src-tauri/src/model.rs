@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-pub const PROTOCOL_VERSION: &str = "2.1";
+pub const PROTOCOL_VERSION: &str = "2.2";
 pub const DEVICE_TYPE: &str = "desktop";
 
 /// LocalSend protocol v2 device info (also used as multicast announcement body).

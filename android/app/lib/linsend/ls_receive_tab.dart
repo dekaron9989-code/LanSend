@@ -181,7 +181,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
               ),
             ),
           ),
-          const SizedBox(height: Ls.navSpace),
+          SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
         ],
       ),
     );

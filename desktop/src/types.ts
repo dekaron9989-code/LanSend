@@ -117,6 +117,7 @@ export type UpdateInfo = {
   assetName: string;
   assetUrl: string;
   size: number;
+  sha256: string;
   source: string;
   error: string;
 };

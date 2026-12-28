@@ -25,7 +25,6 @@ import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/file_type.dart';
-import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -75,7 +74,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
 
   /// 分享进来的文件：直接按「选好的文件」走一次发送
   Future<void> _sendShared(List<CrossFile> files) async {
-    if (widget.device == null || !_online) {
+    if (_device == null || !_online) {
       showLsToast(context, '设备不在线，先重新连接再发这些文件', error: true);
       return;
     }
@@ -188,13 +187,15 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       );
 
   Future<void> _sendFiles() async {
-    if (widget.device == null || !_online) {
+    if (_device == null || !_online) {
       showLsToast(context, '设备不在线，先重新连接', error: true);
       return;
     }
-    await context.ref.global.dispatchAsync(
-      PickFileAction(option: FilePickerOption.file, context: context),
-    );
+    if (_sending) {
+      showLsToast(context, '当前还有文件在发送，请稍候');
+      return;
+    }
+    await context.ref.global.dispatchAsync(PickFileAction(option: FilePickerOption.file, context: context));
     if (!mounted) return;
     final files = context.ref.read(selectedSendingFilesProvider);
     if (files.isEmpty) return;
@@ -234,16 +235,17 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       return;
     }
     final path = message.localPath;
-    final f = File(path ?? '');
-    if (path == null || !f.existsSync()) {
+    final name = message.fileName ?? (path == null ? '' : path.split(RegExp(r'[/\\]')).last);
+    final isContentUri = path != null && path.startsWith('content://');
+    if (path == null || (!isContentUri && !File(path).existsSync())) {
       showLsToast(context, '本地文件已不存在，无法重发', error: true);
       return;
     }
-    final name = path.split(Platform.pathSeparator).last;
+    final f = isContentUri ? null : File(path);
     final cross = CrossFile(
       name: name,
       fileType: _fileTypeOf(name),
-      size: f.lengthSync(),
+      size: message.fileSize > 0 ? message.fileSize : (f?.lengthSync() ?? 0),
       thumbnail: null,
       asset: null,
       path: path,
@@ -272,7 +274,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   Future<void> _send(List<CrossFile> files, List<ChatMessage> bubbles) async {
-    final device = widget.device;
+    final device = _device;
     if (device == null) {
       for (final b in bubbles) {
         ChatStore.instance.updateMessageStatus(_fp, b.id, ChatMessageStatus.failed);
@@ -280,51 +282,27 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       return;
     }
     setState(() => _sending = true);
-    // 只按「本次新产生的会话」判定成败，历史失败记录不再影响后续每一条消息
-    final before = context.ref.read(sendProvider).keys.toSet();
+    final sessionId = 'chat-${DateTime.now().microsecondsSinceEpoch}';
     var ok = true;
     try {
-      await context.ref.notifier(sendProvider).startSession(
-            target: device,
-            files: files,
-            background: true,
-          );
-      final added = context.ref
-          .read(sendProvider)
-          .entries
-          .where((e) => !before.contains(e.key))
-          .map((e) => e.value)
-          .toList();
-      ok = added.every(_isSuccess);
+      await context.ref.notifier(sendProvider).startSession(target: device, files: files, background: true, requestedSessionId: sessionId);
+      final outcome = context.ref.notifier(sendProvider).outcomeFor(sessionId);
+      ok = outcome.success;
+      for (var i = 0; i < bubbles.length; i++) {
+        final fileOk = i < outcome.fileSuccess.length ? outcome.fileSuccess[i] : outcome.success;
+        ChatStore.instance.updateMessageStatus(_fp, bubbles[i].id, fileOk ? ChatMessageStatus.done : ChatMessageStatus.failed);
+      }
     } catch (e) {
       ok = false;
       debugPrint('LanShare send failed: $e');
-    }
-    for (final b in bubbles) {
-      ChatStore.instance.updateMessageStatus(_fp, b.id, ok ? ChatMessageStatus.done : ChatMessageStatus.failed);
+      for (final b in bubbles) {
+        ChatStore.instance.updateMessageStatus(_fp, b.id, ChatMessageStatus.failed);
+      }
     }
     if (!mounted) return;
     setState(() => _sending = false);
     if (!ok) showLsToast(context, '发送失败，点消息右侧红色感叹号可重发', error: true);
     _afterAdd();
-  }
-
-  static bool _isSuccess(dynamic session) {
-    switch (session.status as SessionStatus) {
-      case SessionStatus.finished:
-        return true;
-      case SessionStatus.waiting:
-      case SessionStatus.recipientBusy:
-      case SessionStatus.sending:
-        // startSession 已 await 完成，仍停留在进行中说明没有真正完成
-        return false;
-      case SessionStatus.declined:
-      case SessionStatus.tooManyAttempts:
-      case SessionStatus.finishedWithErrors:
-      case SessionStatus.canceledBySender:
-      case SessionStatus.canceledByReceiver:
-        return false;
-    }
   }
 
   void _afterAdd() {
@@ -744,8 +722,8 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final out = message.outgoing;
-    final outFg = ls.isHolo ? LsColor.holoInk : Colors.white;
-    final metaColor = out ? outFg.withValues(alpha: 0.72) : ls.textDim;
+    final outFg = ls.isHolo ? LsColor.holoInk : ls.bubbleOutText;
+    final metaColor = out ? outFg.withValues(alpha: 0.88) : ls.textDim;
 
     // 气泡材质（按主题包切换）
     Color? bubbleBg;
@@ -773,8 +751,8 @@ class _Bubble extends StatelessWidget {
       rMain = const Radius.circular(4);
       rTail = const Radius.circular(4);
       if (out) {
-        bubbleGradient = const LinearGradient(colors: [Color(0xFFFF3D9A), Color(0xFF7A4DFF)], begin: Alignment.topLeft, end: Alignment.bottomRight);
-        borderColor = const Color(0xFFFF7DC0).withValues(alpha: 0.75);
+        bubbleGradient = LinearGradient(colors: ls.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight);
+        borderColor = ls.accent.withValues(alpha: 0.75);
         borderWidth = 1.2;
         shadow = [BoxShadow(color: const Color(0xFFFF3D9A).withValues(alpha: 0.30), blurRadius: 14, offset: const Offset(0, 4))];
       } else {
@@ -899,7 +877,7 @@ class _Bubble extends StatelessWidget {
                               Text(
                                 message.fileSize.asReadableFileSize,
                                 style: TextStyle(
-                                  color: out ? outFg.withValues(alpha: 0.8) : ls.textDim,
+                                  color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 11.5,
                                   height: 1.2,
                                 ),
@@ -918,7 +896,7 @@ class _Bubble extends StatelessWidget {
                               Text(
                                 incomingProgress <= 0 ? '正在接收…' : '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%',
                                 style: TextStyle(
-                                  color: out ? outFg.withValues(alpha: 0.85) : ls.textDim,
+                                  color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,
                                   height: 1.2,
                                 ),
@@ -976,12 +954,19 @@ class _Bubble extends StatelessWidget {
                 ),
                 if (out) ...[
                   const SizedBox(width: 5),
-                  GestureDetector(onTap: message.status == ChatMessageStatus.failed ? onRetry : null, child: _statusIcon(message.status, outFg)),
+                  Tooltip(
+                    message: message.status == ChatMessageStatus.failed ? '发送失败，点击重试' : (message.status == ChatMessageStatus.done ? '已完成' : '发送中'),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: message.status == ChatMessageStatus.failed ? onRetry : null,
+                      child: Padding(padding: const EdgeInsets.all(6), child: _statusIcon(message.status, outFg)),
+                    ),
+                  ),
                   if (message.status == ChatMessageStatus.done) ...[
                     const SizedBox(width: 3),
                     Text(
                       message.kind == ChatMessageKind.file ? '已接收' : '已送达',
-                      style: TextStyle(color: outFg.withValues(alpha: 0.82), fontSize: 10.5, height: 1.2),
+                      style: TextStyle(color: outFg.withValues(alpha: 0.9), fontSize: 10.5, height: 1.2),
                     ),
                   ],
                 ],
@@ -1167,7 +1152,7 @@ class _Composer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           GestureDetector(
-            onTap: enabled ? onAttach : null,
+            onTap: enabled && !sending ? onAttach : null,
             child: Container(
               width: 42,
               height: 42,

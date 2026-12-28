@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Query, State};
+use axum::extract::{ConnectInfo, Extension, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -21,6 +21,25 @@ use crate::model::*;
 use crate::state::{AppState, Session, SessionFile};
 use crate::util;
 
+/// The verified DER certificate of the TLS client, attached to each request.
+#[derive(Clone, Debug)]
+pub struct PeerCert(pub Option<Vec<u8>>);
+
+fn cert_fingerprint(cert: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode_upper(Sha256::digest(cert))
+}
+
+fn verified_fingerprint(peer: &PeerCert, claimed: &str) -> Option<String> {
+    let cert = peer.0.as_deref()?;
+    let actual = cert_fingerprint(cert);
+    if actual.eq_ignore_ascii_case(claimed.trim()) {
+        Some(actual)
+    } else {
+        None
+    }
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/localsend/v2/info", get(info_handler))
@@ -29,7 +48,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/localsend/v2/upload", post(upload))
         .route("/api/localsend/v2/cancel", post(cancel))
         .route("/api/linsend/message", post(recv_message))
-        .route("/api/linsend/clipboard", post(recv_clipboard))
         .route("/api/linsend/ping", get(|| async { "linsend-ok" }))
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(state)
@@ -56,10 +74,17 @@ pub async fn serve(state: Arc<AppState>, listener: TcpListener, tls: Arc<ServerC
                     return;
                 }
             };
+            let peer_cert = tls_stream
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|certs| certs.first().map(|cert| cert.to_vec()));
             let io = TokioIo::new(tls_stream);
             let service = hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
                 let app = app.clone();
+                let peer_cert = peer_cert.clone();
                 req.extensions_mut().insert(ConnectInfo(peer));
+                req.extensions_mut().insert(PeerCert(peer_cert));
                 async move {
                     use tower::ServiceExt;
                     let body = req.map(Body::new);
@@ -82,11 +107,17 @@ async fn info_handler(State(st): State<Arc<AppState>>) -> Json<Info> {
 async fn register_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(st): State<Arc<AppState>>,
-    Json(info): Json<Info>,
+    Extension(peer): Extension<PeerCert>,
+    Json(mut info): Json<Info>,
 ) -> Response {
     if info.fingerprint.is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let Some(actual_fp) = verified_fingerprint(&peer, &info.fingerprint) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    // The certificate fingerprint, never the self-reported value, is the identity.
+    info.fingerprint = actual_fp;
     let me = st.info_snapshot().await;
     if info.fingerprint != me.fingerprint {
         st.upsert_device(&info, &addr.ip().to_string(), false).await;
@@ -104,39 +135,80 @@ async fn register_handler(
     .into_response()
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        diff |= (*a.get(i).unwrap_or(&0) ^ *b.get(i).unwrap_or(&0)) as usize;
+    }
+    diff == 0
+}
+
+/// Check the receiver PIN with a small per-IP failure budget (5 failures / 5 minutes).
+async fn check_pin(
+    st: &Arc<AppState>,
+    ip: &str,
+    required: &str,
+    supplied: Option<&str>,
+) -> Result<(), StatusCode> {
+    if required.is_empty() {
+        return Ok(());
+    }
+    const MAX_FAILURES: u32 = 5;
+    const LOCK_WINDOW: Duration = Duration::from_secs(5 * 60);
+    let now = std::time::Instant::now();
+    let mut attempts = st.pin_attempts.lock().await;
+    if let Some((count, last)) = attempts.get(ip).copied() {
+        if now.duration_since(last) > LOCK_WINDOW {
+            attempts.remove(ip);
+        } else if count >= MAX_FAILURES {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+    }
+    let ok = supplied
+        .map(str::trim)
+        .map(|value| constant_time_eq(value.as_bytes(), required.as_bytes()))
+        .unwrap_or(false);
+    if ok {
+        attempts.remove(ip);
+        Ok(())
+    } else {
+        let entry = attempts.entry(ip.to_string()).or_insert((0, now));
+        entry.0 = entry.0.saturating_add(1);
+        entry.1 = now;
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
 async fn prepare_upload(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(st): State<Arc<AppState>>,
+    Extension(peer): Extension<PeerCert>,
     Query(q): Query<HashMap<String, String>>,
     Json(req): Json<PrepareUploadRequest>,
 ) -> Response {
     let mut info = req.info.clone();
-    if info.fingerprint.is_empty() {
-        info.fingerprint = format!("unknown-{}", addr.ip());
+    // Authenticate before touching device state or asking the user anything.
+    let Some(actual_fp) = verified_fingerprint(&peer, &info.fingerprint) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    info.fingerprint = actual_fp;
+    let settings = st.settings_snapshot().await;
+
+    let need_pin = settings.pin.trim().to_string();
+    if let Err(status) = check_pin(&st, &addr.ip().to_string(), &need_pin, q.get("pin").map(String::as_str)).await {
+        crate::debug_log(&format!("prepare-upload: pin rejected from {} ({status})", addr.ip()));
+        return (
+            status,
+            Json(serde_json::json!({
+                "message": if status == StatusCode::TOO_MANY_REQUESTS { "Too many PIN attempts" } else { "PIN required" }
+            })),
+        )
+            .into_response();
     }
     let dev = st
         .upsert_device(&info, &addr.ip().to_string(), false)
         .await;
-    let settings = st.settings_snapshot().await;
-
-    // 接收 PIN：开了就必须由发送方在 ?pin= 里带上正确值，否则直接 401。
-    // LocalSend 官方客户端收到 401 会弹 PIN 输入框，重试时自动补上 pin。
-    let need_pin = settings.pin.trim().to_string();
-    if !need_pin.is_empty() {
-        let got = q.get("pin").map(|s| s.trim()).unwrap_or("");
-        if got != need_pin {
-            crate::debug_log(&format!(
-                "prepare-upload: pin mismatch from {} (got={})",
-                addr.ip(),
-                if got.is_empty() { "none" } else { "wrong" }
-            ));
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({ "message": "PIN required" })),
-            )
-                .into_response();
-        }
-    }
 
     crate::debug_log(&format!(
         "prepare-upload from {} files={} auto_accept={}/{}",
@@ -146,7 +218,7 @@ async fn prepare_upload(
         settings.auto_accept_favorites
     ));
 
-    if req.files.is_empty() {
+    if req.files.is_empty() || req.files.len() > 2000 {
         return StatusCode::BAD_REQUEST.into_response();
     }
 
@@ -189,42 +261,57 @@ async fn prepare_upload(
     let mut total: u64 = 0;
     let mut resume_total: u64 = 0;
 
-    for (fid, f) in req.files.iter() {
-        let rel = util::safe_rel(&f.file_name);
-        let name = rel.to_string_lossy().replace('\\', "/");
-        // 断点续传：同目录下有同 name/size 的 .part 就接着写，不再新开 (1).txt
-        let found = find_partial(&dir, &name, f.size);
-        let (target, offset) = match found {
-            Some((t, off)) => (t, off),
-            None => (util::unique_in(&dir, &rel), 0),
-        };
-        let token = util::rand_hex(8);
-        tokens.insert(fid.clone(), token.clone());
-        if offset > 0 {
-            offsets.insert(fid.clone(), offset);
-            resume_total += offset;
-        }
-        total += f.size;
-        msg.files.push(MsgFile {
-            id: fid.clone(),
-            name: name.clone(),
-            size: f.size,
-            path: target.to_string_lossy().to_string(),
-            transferred: offset,
-            status: "pending".into(),
-        });
-        session_files.insert(
-            fid.clone(),
-            SessionFile {
-                name,
+    {
+        let mut reserved = st.reservations.lock().await;
+        for (fid, f) in req.files.iter() {
+            let rel = util::safe_rel(&f.file_name);
+            let name = rel.to_string_lossy().replace('\\', "/");
+            let sha256 = f
+                .sha256
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_ascii_lowercase());
+            let found = find_partial(&dir, &name, f.size, sha256.as_deref(), &dev.id, &reserved);
+            let (target, offset) = match found {
+                Some((t, off)) => {
+                    reserved.insert(t.clone());
+                    (t, off)
+                }
+                None => {
+                    let t = util::unique_unreserved_in(&dir, &rel, &reserved);
+                    reserved.insert(t.clone());
+                    (t, 0)
+                }
+            };
+            let token = util::rand_hex(8);
+            tokens.insert(fid.clone(), token.clone());
+            if offset > 0 {
+                offsets.insert(fid.clone(), offset);
+                resume_total += offset;
+            }
+            total = total.saturating_add(f.size);
+            msg.files.push(MsgFile {
+                id: fid.clone(),
+                name: name.clone(),
                 size: f.size,
-                token,
-                msg_id: msg_id.clone(),
-                target,
-                offset,
-                sha256: f.sha256.clone(),
-            },
-        );
+                path: target.to_string_lossy().to_string(),
+                transferred: offset,
+                status: "pending".into(),
+            });
+            session_files.insert(
+                fid.clone(),
+                SessionFile {
+                    name,
+                    size: f.size,
+                    token,
+                    msg_id: msg_id.clone(),
+                    target,
+                    offset,
+                    sha256,
+                },
+            );
+        }
     }
 
     let favorite = st.is_favorite(&dev.id).await;
@@ -252,20 +339,30 @@ async fn prepare_upload(
             }),
         );
         crate::debug_log(&format!("emit incoming session={session_id}"));
-        match tokio::time::timeout(Duration::from_secs(300), rx).await {
-            Ok(Ok(v)) => v,
+        let (answer, abandoned) = match tokio::time::timeout(Duration::from_secs(300), rx).await {
+            Ok(Ok(v)) => (v, false),
             Ok(Err(e)) => {
                 crate::debug_log(&format!("answer channel error: {e}"));
-                false
+                (false, true)
             }
             Err(_) => {
                 crate::debug_log("answer timeout 300s");
-                false
+                (false, true)
             }
+        };
+        if abandoned {
+            st.pending.lock().await.remove(&session_id);
+            st.emit("incoming-closed", serde_json::json!({ "requestId": session_id }));
         }
+        answer
     };
 
     if !accepted {
+        let targets: Vec<PathBuf> = session_files.values().map(|f| f.target.clone()).collect();
+        let mut reserved = st.reservations.lock().await;
+        for target in targets {
+            reserved.remove(&target);
+        }
         let mut sys = Message::new_text(&dev.id, "in", "system", "已拒绝对方发来的文件");
         sys.state = "done".into();
         st.push_message(sys).await;
@@ -285,6 +382,7 @@ async fn prepare_upload(
             device_id: dev.id.clone(),
             device_alias: dev.alias.clone(),
             files: session_files,
+            created_at: std::time::Instant::now(),
         },
     );
 
@@ -333,13 +431,28 @@ fn part_path(target: &std::path::Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn write_part_meta(target: &std::path::Path, name: &str, size: u64) {
-    let meta = serde_json::json!({ "name": name, "size": size });
-    let _ = std::fs::write(part_meta_path(target), meta.to_string());
+fn write_part_meta(target: &std::path::Path, name: &str, size: u64, fingerprint: &str, sha256: Option<&str>) {
+    let meta = serde_json::json!({
+        "version": 2,
+        "name": name,
+        "size": size,
+        "fingerprint": fingerprint,
+        "sha256": sha256,
+    });
+    let _ = util::write_atomic(&part_meta_path(target), meta.to_string().as_bytes());
 }
 
-/// 在 dir 里找 name+size 匹配的残留 .part，返回 (目标路径, 已写入字节数)
-fn find_partial(dir: &std::path::Path, name: &str, size: u64) -> Option<(PathBuf, u64)> {
+/// Find a resumable `.part` bound to the same verified sender, name, size and SHA-256.
+fn find_partial(
+    dir: &std::path::Path,
+    name: &str,
+    size: u64,
+    sha256: Option<&str>,
+    fingerprint: &str,
+    reserved: &HashSet<PathBuf>,
+) -> Option<(PathBuf, u64)> {
+    // Without a checksum there is no safe way to tell two same-sized files apart.
+    let sha256 = sha256?;
     let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
         let p = entry.path();
@@ -354,13 +467,24 @@ fn find_partial(dir: &std::path::Path, name: &str, size: u64) -> Option<(PathBuf
         let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
         if meta.get("name").and_then(|v| v.as_str()) != Some(name)
             || meta.get("size").and_then(|v| v.as_u64()) != Some(size)
+            || meta.get("fingerprint").and_then(|v| v.as_str()) != Some(fingerprint)
+            || !meta
+                .get("sha256")
+                .and_then(|v| v.as_str())
+                .map(|v| v.eq_ignore_ascii_case(sha256))
+                .unwrap_or(false)
         {
             continue;
         }
-        let part = PathBuf::from(p.to_string_lossy().trim_end_matches(".meta"));
+        let full = p.to_string_lossy();
+        let Some(target_str) = full.strip_suffix(".part.meta") else { continue };
+        let target = PathBuf::from(target_str);
+        if reserved.contains(&target) {
+            continue;
+        }
+        let part = PathBuf::from(format!("{target_str}.part"));
         let Ok(md) = std::fs::metadata(&part) else { continue };
         if md.len() > 0 && md.len() < size {
-            let target = PathBuf::from(part.to_string_lossy().trim_end_matches(".part"));
             return Some((target, md.len()));
         }
     }
@@ -387,12 +511,66 @@ struct UploadQuery {
 }
 
 async fn upload(
-    Query(q): Query<UploadQuery>,
+    Extension(peer): Extension<PeerCert>,
     State(st): State<Arc<AppState>>,
+    Query(q): Query<UploadQuery>,
     headers: axum::http::HeaderMap,
     body: Body,
 ) -> Response {
-    let (device_id, msg_id, target, expect_size, _name, file_offset, expect_sha) = {
+    let actual_fp = peer.0.as_deref().map(cert_fingerprint);
+    {
+        let sessions = st.sessions.read().await;
+        let Some(session) = sessions.get(&q.session_id) else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        if actual_fp.as_deref() != Some(session.device_id.as_str()) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    let key = (q.session_id.clone(), q.file_id.clone());
+    if !st.uploads.lock().await.insert(key.clone()) {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "message": "upload already in progress" })),
+        )
+            .into_response();
+    }
+    let response = upload_inner(st.clone(), q, headers, body).await;
+    st.uploads.lock().await.remove(&key);
+    response
+}
+
+async fn release_file(
+    st: &Arc<AppState>,
+    session_id: &str,
+    file_id: &str,
+    target: &std::path::Path,
+) -> bool {
+    let empty = {
+        let mut sessions = st.sessions.write().await;
+        if let Some(session) = sessions.get_mut(session_id) {
+            session.files.remove(file_id);
+        }
+        let empty = sessions
+            .get(session_id)
+            .map(|session| session.files.is_empty())
+            .unwrap_or(false);
+        if empty {
+            sessions.remove(session_id);
+        }
+        empty
+    };
+    st.reservations.lock().await.remove(target);
+    empty
+}
+
+async fn upload_inner(
+    st: Arc<AppState>,
+    q: UploadQuery,
+    headers: axum::http::HeaderMap,
+    body: Body,
+) -> Response {
+    let (device_id, msg_id, target, expect_size, file_name, file_offset, expect_sha) = {
         let sessions = st.sessions.read().await;
         let Some(session) = sessions.get(&q.session_id) else {
             return StatusCode::FORBIDDEN.into_response();
@@ -414,20 +592,24 @@ async fn upload(
         )
     };
 
-    // 断点续传：优先用请求头里的 Range: bytes=N- ，否则用 prepare 阶段算出的 offset
-    let offset = headers
-        .get(axum::http::header::RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| {
-            v.strip_prefix("bytes=")?
-                .split('-')
-                .next()?
-                .trim()
-                .parse::<u64>()
-                .ok()
-        })
-        .unwrap_or(file_offset)
-        .min(expect_size);
+    // A Range header is advisory only: it must exactly match the offset the
+    // server measured from its own .part file. Never trust a client offset.
+    if let Some(range) = headers.get(axum::http::header::RANGE) {
+        let parsed = range
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("bytes="))
+            .and_then(|v| v.strip_suffix('-'))
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        if parsed != Some(file_offset) {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                Json(serde_json::json!({ "message": "invalid resume offset" })),
+            )
+                .into_response();
+        }
+    }
+    let offset = file_offset;
 
     if let Some(parent) = target.parent() {
         let _ = tokio::fs::create_dir_all(parent).await;
@@ -441,10 +623,33 @@ async fn upload(
         target.display()
     ));
     let tmp = part_path(&target);
-    write_part_meta(&target, &_name, expect_size);
+    let expect_rest = expect_size.saturating_sub(offset);
 
     let opened = if offset > 0 {
-        tokio::fs::OpenOptions::new().append(true).open(&tmp).await
+        match tokio::fs::metadata(&tmp).await {
+            Ok(md) if md.len() == offset => {}
+            _ => {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({ "message": "partial file changed, prepare again" })),
+                )
+                    .into_response()
+            }
+        }
+        match tokio::fs::OpenOptions::new().write(true).open(&tmp).await {
+            Ok(mut file) => {
+                use tokio::io::AsyncSeekExt;
+                if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)).await {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({ "message": e.to_string() })),
+                    )
+                        .into_response();
+                }
+                Ok(file)
+            }
+            Err(e) => Err(e),
+        }
     } else {
         tokio::fs::File::create(&tmp).await
     };
@@ -458,15 +663,17 @@ async fn upload(
                 .into_response()
         }
     };
+    write_part_meta(&target, &file_name, expect_size, &device_id, expect_sha.as_deref());
 
     use tokio::io::AsyncWriteExt;
     let mut stream = body.into_data_stream();
     let mut written: u64 = 0;
-    let expect_rest = expect_size.saturating_sub(offset);
+    let mut remaining = expect_rest;
+    let mut overflow = false;
     let mut last_emit = std::time::Instant::now();
     let mut failed: Option<String> = None;
     let fid0 = q.file_id.clone();
-    if offset > 0 {
+    if offset > 0 || expect_size == 0 {
         let fid = fid0.clone();
         st.update_message(&device_id, &msg_id, |m| {
             if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
@@ -480,11 +687,17 @@ async fn upload(
     while let Some(chunk) = stream.next().await {
         match chunk {
             Ok(bytes) => {
+                if bytes.len() as u64 > remaining {
+                    overflow = true;
+                    failed = Some("file exceeds declared size".into());
+                    break;
+                }
                 if let Err(e) = file.write_all(&bytes).await {
                     failed = Some(e.to_string());
                     break;
                 }
                 written += bytes.len() as u64;
+                remaining -= bytes.len() as u64;
                 if last_emit.elapsed().as_millis() >= 120 {
                     last_emit = std::time::Instant::now();
                     let fid = q.file_id.clone();
@@ -507,10 +720,14 @@ async fn upload(
     }
 
     let _ = file.flush().await;
+    let _ = file.sync_all().await;
     drop(file);
 
-    // 失败时**保留** .part，下次同文件可续传（P1 断点续传）
     if let Some(err) = failed {
+        if overflow {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = tokio::fs::remove_file(part_meta_path(&target)).await;
+        }
         let fid = q.file_id.clone();
         st.update_message(&device_id, &msg_id, |m| {
             if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
@@ -520,18 +737,23 @@ async fn upload(
         })
         .await;
         return (
-            StatusCode::INTERNAL_SERVER_ERROR,
+            if overflow { StatusCode::PAYLOAD_TOO_LARGE } else { StatusCode::INTERNAL_SERVER_ERROR },
             Json(serde_json::json!({ "message": err })),
         )
             .into_response();
     }
 
-    if expect_size > 0 && written != expect_rest {
+    let actual_len = tokio::fs::metadata(&tmp).await.map(|m| m.len()).unwrap_or(0);
+    if written != expect_rest || actual_len != expect_size {
+        if actual_len > expect_size {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            let _ = tokio::fs::remove_file(part_meta_path(&target)).await;
+        }
         let fid = q.file_id.clone();
         st.update_message(&device_id, &msg_id, |m| {
             if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
                 f.status = "failed".into();
-                f.transferred = offset + written;
+                f.transferred = actual_len;
             }
         })
         .await;
@@ -542,11 +764,23 @@ async fn upload(
             .into_response();
     }
 
-    let _ = tokio::fs::rename(&tmp, &target).await;
+    if let Err(e) = tokio::fs::rename(&tmp, &target).await {
+        let fid = q.file_id.clone();
+        st.update_message(&device_id, &msg_id, |m| {
+            if let Some(f) = m.files.iter_mut().find(|f| f.id == fid) {
+                f.status = "failed".into();
+            }
+        })
+        .await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "message": format!("finalize failed: {e}") })),
+        )
+            .into_response();
+    }
     let _ = tokio::fs::remove_file(part_meta_path(&target)).await;
 
-    // SHA-256 校验（协议 2.x 标准字段 sha256）：对端给了校验和、且本机开着校验时，
-    // 落地后重算一遍；不一致就删文件并回 409，让发送端知道「内容坏了」而不是「传成功了」。
+    // Protocol v2.2: checksum mismatch is 422. 409 is reserved for a busy session.
     let verify_on = st.settings.read().await.checksums;
     if verify_on {
         if let Some(want) = expect_sha.clone().filter(|s| !s.trim().is_empty()) {
@@ -571,12 +805,13 @@ async fn upload(
                     m.err = "文件校验失败（SHA-256 不一致，已删除）".into();
                 })
                 .await;
+                release_file(&st, &q.session_id, &q.file_id, &target).await;
                 crate::debug_log(&format!(
                     "checksum mismatch file={} want={} got={}",
                     q.file_id, want, got_s
                 ));
                 return (
-                    StatusCode::CONFLICT,
+                    StatusCode::UNPROCESSABLE_ENTITY,
                     Json(serde_json::json!({
                         "message": "checksum mismatch",
                         "expected": want,
@@ -604,30 +839,40 @@ async fn upload(
     })
     .await;
 
-    // Clean up the session once every file has arrived.
-    let finished = {
-        let sessions = st.sessions.read().await;
-        sessions
-            .get(&q.session_id)
-            .map(|s| {
-                s.files
-                    .values()
-                    .all(|f| f.target.exists())
-            })
-            .unwrap_or(false)
-    };
+    let finished = release_file(&st, &q.session_id, &q.file_id, &target).await;
     if finished {
-        st.sessions.write().await.remove(&q.session_id);
         st.emit("received", serde_json::json!({ "deviceId": device_id }));
     }
 
     StatusCode::OK.into_response()
 }
 
-async fn cancel(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> StatusCode {
+async fn cancel(
+    Extension(peer): Extension<PeerCert>,
+    State(st): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> StatusCode {
     if let Some(session_id) = q.get("sessionId") {
-        let removed = st.sessions.write().await.remove(session_id);
+        let actual_fp = peer.0.as_deref().map(cert_fingerprint);
+        let removed = {
+            let mut sessions = st.sessions.write().await;
+            let allowed = sessions
+                .get(session_id)
+                .map(|session| actual_fp.as_deref() == Some(session.device_id.as_str()))
+                .unwrap_or(false);
+            if allowed {
+                sessions.remove(session_id)
+            } else {
+                None
+            }
+        };
         if let Some(session) = removed {
+            let targets: Vec<PathBuf> = session.files.values().map(|file| file.target.clone()).collect();
+            let mut reserved = st.reservations.lock().await;
+            for target in targets {
+                reserved.remove(&target);
+            }
+            drop(reserved);
             let msg_id = format!("in-{}", session_id);
             st.update_message(&session.device_id, &msg_id, |m| {
                 m.state = "failed".into();
@@ -659,17 +904,22 @@ struct IncomingMessage {
 async fn recv_message(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(st): State<Arc<AppState>>,
+    Extension(peer): Extension<PeerCert>,
     Query(q): Query<HashMap<String, String>>,
-    Json(body): Json<IncomingMessage>,
+    Json(mut body): Json<IncomingMessage>,
 ) -> StatusCode {
-    if body.info.fingerprint.is_empty() || body.text.is_empty() {
+    if body.text.is_empty() || body.text.len() > 64 * 1024 {
         return StatusCode::BAD_REQUEST;
     }
+    let Some(actual_fp) = verified_fingerprint(&peer, &body.info.fingerprint) else {
+        return StatusCode::FORBIDDEN;
+    };
+    body.info.fingerprint = actual_fp;
     // 聊天文字走的是自定义通道，也要受接收 PIN 保护
     let settings = st.settings_snapshot().await;
     let need_pin = settings.pin.trim().to_string();
-    if !need_pin.is_empty() && q.get("pin").map(|s| s.trim()).unwrap_or("") != need_pin {
-        return StatusCode::UNAUTHORIZED;
+    if let Err(status) = check_pin(&st, &addr.ip().to_string(), &need_pin, q.get("pin").map(String::as_str)).await {
+        return status;
     }
     let me = st.info_snapshot().await;
     if body.info.fingerprint == me.fingerprint {
@@ -679,7 +929,8 @@ async fn recv_message(
         .upsert_device(&body.info, &addr.ip().to_string(), false)
         .await;
     let mut msg = Message::new_text(&dev.id, "in", "text", &body.text);
-    if body.ts > 0 {
+    let now = util::now_ms();
+    if body.ts > now - 5 * 60 * 1000 && body.ts < now + 5 * 60 * 1000 {
         msg.ts = body.ts;
     }
     st.push_message(msg).await;
@@ -688,51 +939,35 @@ async fn recv_message(
     StatusCode::OK
 }
 
-async fn recv_clipboard(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    State(st): State<Arc<AppState>>,
-    Json(body): Json<IncomingMessage>,
-) -> StatusCode {
-    if body.info.fingerprint.is_empty() || body.text.is_empty() {
-        return StatusCode::BAD_REQUEST;
-    }
-    let me = st.info_snapshot().await;
-    if body.info.fingerprint == me.fingerprint {
-        return StatusCode::OK;
-    }
-    let dev = st
-        .upsert_device(&body.info, &addr.ip().to_string(), false)
-        .await;
-
-    let settings = st.settings_snapshot().await;
-    let text = body.text.clone();
-    if settings.clipboard_sync {
-        let text_for_clip = text.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(mut cb) = arboard::Clipboard::new() {
-                let _ = cb.set_text(text_for_clip);
+/// Remove abandoned accepted sessions and release their path reservations.
+pub async fn cleanup_expired_sessions(st: &Arc<AppState>, max_age: Duration) {
+    let expired: Vec<(String, Session)> = {
+        let mut sessions = st.sessions.write().await;
+        let keys: Vec<String> = sessions
+            .iter()
+            .filter(|(_, session)| session.created_at.elapsed() > max_age)
+            .map(|(id, _)| id.clone())
+            .collect();
+        keys.into_iter().filter_map(|id| sessions.remove(&id).map(|s| (id, s))).collect()
+    };
+    for (session_id, session) in expired {
+        let targets: Vec<PathBuf> = session.files.values().map(|file| file.target.clone()).collect();
+        {
+            let mut reserved = st.reservations.lock().await;
+            for target in targets {
+                reserved.remove(&target);
+            }
+        }
+        let msg_id = format!("in-{session_id}");
+        st.update_message(&session.device_id, &msg_id, |m| {
+            m.state = "failed".into();
+            m.err = "传输会话已超时".into();
+            for file in m.files.iter_mut() {
+                if file.status != "done" {
+                    file.status = "failed".into();
+                }
             }
         })
         .await;
-        let mut clip = st.clip.lock().await;
-        clip.last = text.clone();
-        clip.mute_next = true;
     }
-
-    st.add_clip(ClipItem {
-        id: uuid::Uuid::new_v4().to_string(),
-        text: text.clone(),
-        dir: "in".into(),
-        from: dev.alias.clone(),
-        ts: util::now_ms(),
-    })
-    .await;
-    st.emit(
-        "notify",
-        serde_json::json!({ "kind": "clipboard", "deviceId": dev.id, "text": text }),
-    );
-    let mut bubble = Message::new_text(&dev.id, "in", "clipboard", &text);
-    bubble.state = "done".into();
-    st.push_message(bubble).await;
-    StatusCode::OK
 }

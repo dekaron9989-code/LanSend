@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Spinner, Tooltip } from "@heroui/react";
 import { getVersion } from "@tauri-apps/api/app";
 import QRCode from "qrcode";
@@ -89,7 +89,8 @@ export function ConnectModal({
     setErr("");
     try {
       // 已经带了端口的完整二维码/链接，原样交给后端解析
-      const input = ip.includes("://") || ip.includes("?") ? ip : `${ip}:${port.trim()}`;
+      const hasPort = /^[^:\s]+:\d+$/.test(ip);
+      const input = ip.includes("://") || ip.includes("?") || hasPort ? ip : `${ip}:${port.trim()}`;
       await onConnect(input);
       onClose();
     } catch (e) {
@@ -158,7 +159,7 @@ export function ConnectModal({
                 label: "text-ink-mute text-[12px]",
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") submit();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit();
               }}
               startContent={<IconLink size={14} className="text-ink-mute" />}
             />
@@ -177,7 +178,7 @@ export function ConnectModal({
                 label: "text-ink-mute text-[12px]",
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") submit();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit();
               }}
             />
           </div>
@@ -255,7 +256,7 @@ export function ConnectModal({
                 input: "text-[15px] font-mono num tracking-[0.24em]",
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") submitCode();
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submitCode();
               }}
               startContent={<IconBolt size={14} className="text-ink-mute" />}
             />
@@ -647,7 +648,7 @@ export function QRModal({
               label: "text-ink-mute text-[12px]",
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") submit();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit();
             }}
           />
           <Button
@@ -677,9 +678,11 @@ export function QRModal({
 
 export function IncomingModal({
   request,
+  queued = 0,
   onAnswer,
 }: {
   request: IncomingRequest | null;
+  queued?: number;
   onAnswer: (accept: boolean) => void;
 }) {
   const files: MsgFile[] = request?.files ?? [];
@@ -690,6 +693,14 @@ export function IncomingModal({
   useEffect(() => {
     if (!request) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.closest("input, textarea, select, button, [contenteditable='true']") !== null)
+      ) {
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         onAnswer(true);
@@ -729,8 +740,13 @@ export function IncomingModal({
         </div>
         <p className="mt-2.5 text-[11.5px] text-ink-mute">
           接收后保存到设置里的接收目录，聊天记录中可随时打开。
-          <span className="ml-1 text-ink-soft">Enter 接收 / Esc 拒绝</span>
+          <span className="ml-1 text-ink-soft">焦点不在按钮/输入框时：Enter 接收 / Esc 拒绝</span>
         </p>
+        {queued > 0 && (
+          <p className="mt-2 rounded-[10px] bg-accent-soft px-3 py-2 text-[11.5px] text-accent">
+            后面还有 {queued} 个接收请求，处理完这个会依次显示。
+          </p>
+        )}
       </SheetBody>
       <SheetFoot>
         <Button
@@ -802,7 +818,7 @@ export function PinModal({
             setErr("");
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") submit();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) submit();
           }}
           placeholder="4–8 位数字"
           classNames={{ inputWrapper: `${fieldWrap} mt-3`, input: "text-[15px] num tracking-[0.3em]" }}
@@ -864,6 +880,9 @@ export function SettingsModal({
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState("");
   const [pinDraft, setPinDraft] = useState(settings?.pin ?? "");
+  const [pinEditing, setPinEditing] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [pinSaving, setPinSaving] = useState(false);
 
   /* ---------------------------------------------------------- 版本更新状态 */
   const [upd, setUpd] = useState<UpdateInfo | null>(null);
@@ -873,6 +892,8 @@ export function SettingsModal({
   const [updPct, setUpdPct] = useState(0);
   const [updMsg, setUpdMsg] = useState("");
   const [updPath, setUpdPath] = useState("");
+  const [updRetry, setUpdRetry] = useState<"check" | "download">("check");
+  const autoCheckedRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -889,15 +910,20 @@ export function SettingsModal({
   }, [isOpen]);
 
   const runCheck = async (silent = false) => {
+    setUpdRetry("check");
     setUpdPhase("checking");
     setUpdMsg("");
     try {
       const r = await api.checkUpdate();
       setUpd(r);
       if (r.hasUpdate) setUpdPhase("found");
-      else if (r.error && !silent) {
-        setUpdPhase("error");
-        setUpdMsg(r.error);
+      else if (r.error) {
+        if (silent) {
+          setUpdPhase("idle");
+        } else {
+          setUpdPhase("error");
+          setUpdMsg(r.error);
+        }
       } else setUpdPhase("latest");
     } catch (e) {
       setUpdPhase("error");
@@ -907,17 +933,24 @@ export function SettingsModal({
 
   // 打开设置面板时：开着「启动检查更新」且还没查过，就后台静默查一次
   useEffect(() => {
-    if (isOpen && settings?.checkUpdate && updPhase === "idle") void runCheck(true);
+    if (!isOpen) {
+      autoCheckedRef.current = false;
+      return;
+    }
+    if (autoCheckedRef.current) return;
+    autoCheckedRef.current = true;
+    if (settings?.checkUpdate) void runCheck(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, settings?.checkUpdate]);
 
   const runDownload = async () => {
     if (!upd?.assetUrl) return;
+    setUpdRetry("download");
     setUpdPhase("downloading");
     setUpdPct(0);
     setUpdMsg("");
     try {
-      const p = await api.downloadUpdate(upd.assetUrl, upd.assetName);
+      const p = await api.downloadUpdate(upd.assetUrl, upd.assetName, upd.sha256);
       setUpdPath(p);
       setUpdPhase("ready");
     } catch (e) {
@@ -931,12 +964,16 @@ export function SettingsModal({
     try {
       await api.installUpdate(updPath);
     } catch (e) {
+      setUpdRetry("download");
+      setUpdPhase("error");
       setUpdMsg(String(e));
     }
   };
 
   useEffect(() => {
     setPinDraft(settings?.pin ?? "");
+    setPinError("");
+    if (!isOpen) setPinEditing(false);
   }, [settings?.pin, isOpen]);
 
   useEffect(() => {
@@ -957,6 +994,37 @@ export function SettingsModal({
       await onSaveAlias(alias.trim());
     } finally {
       setSaving(false);
+    }
+  };
+
+  const savePinDraft = async () => {
+    const value = pinDraft.trim();
+    if (!/^\d{6,8}$/.test(value)) {
+      setPinError("PIN 必须是 6–8 位数字");
+      return;
+    }
+    setPinSaving(true);
+    setPinError("");
+    try {
+      await onSetPin(value);
+      setPinEditing(false);
+    } catch (e) {
+      setPinError(String(e));
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
+  const disablePin = async () => {
+    setPinSaving(true);
+    setPinError("");
+    try {
+      await onSetPin("");
+      setPinEditing(false);
+    } catch (e) {
+      setPinError(String(e));
+    } finally {
+      setPinSaving(false);
     }
   };
 
@@ -1064,7 +1132,7 @@ export function SettingsModal({
               <div className="min-w-0">
                 <div className="text-[13px] text-ink">接收 PIN 码</div>
                 <div className="mt-0.5 text-[11.5px] text-ink-mute">
-                  开启后，对方必须输入这串数字才能给你发东西（防同网段乱发）
+                  开启后，对方必须输入这串数字才能给你发东西；新 PIN 为 6–8 位数字
                 </div>
               </div>
               <button
@@ -1073,30 +1141,47 @@ export function SettingsModal({
                 aria-checked={!!settings?.pin}
                 className="shrink-0"
                 onClick={() => {
-                  if (settings?.pin) void onSetPin("");
-                  else void onSetPin("1234");
+                  if (pinSaving) return;
+                  if (settings?.pin) void disablePin();
+                  else setPinEditing(true);
                 }}
               >
                 <Toggle checked={!!settings?.pin} />
               </button>
             </div>
-            {!!settings?.pin && (
-              <div className="mt-2 flex gap-2">
-                <Input
-                  size="sm"
-                  value={pinDraft}
-                  onValueChange={setPinDraft}
-                  maxLength={8}
-                  placeholder="4–8 位数字"
-                  classNames={{ inputWrapper: fieldWrap, input: "text-[13px] num tracking-[0.2em]" }}
-                />
-                <Button
-                  size="sm"
-                  className="grad grad-ink shadow-glow text-[13px]"
-                  onPress={() => void onSetPin(pinDraft).catch(() => {})}
-                >
-                  保存
-                </Button>
+            {(!!settings?.pin || pinEditing) && (
+              <div className="mt-2">
+                <div className="flex gap-2">
+                  <Input
+                    size="sm"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="new-password"
+                    value={pinDraft}
+                    onValueChange={(v) => {
+                      setPinDraft(v.replace(/\D/g, "").slice(0, 8));
+                      setPinError("");
+                    }}
+                    isInvalid={!!pinError}
+                    maxLength={8}
+                    placeholder="6–8 位数字"
+                    classNames={{ inputWrapper: fieldWrap, input: "text-[13px] num tracking-[0.2em]" }}
+                  />
+                  <Button
+                    size="sm"
+                    className="grad grad-ink shadow-glow text-[13px]"
+                    isLoading={pinSaving}
+                    onPress={() => void savePinDraft()}
+                  >
+                    保存 PIN
+                  </Button>
+                </div>
+                {pinError && <div className="mt-1.5 text-[11.5px] text-danger">{pinError}</div>}
+                {!settings?.pin && (
+                  <div className="mt-1.5 text-[11px] text-ink-mute">
+                    输入有效 PIN 并保存后才会开启，不再使用默认 1234。
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1234,9 +1319,9 @@ export function SettingsModal({
                   variant="flat"
                   className="bg-surface text-ink-soft shadow-hair text-[13px] data-[hover=true]:text-accent"
                   isLoading={updPhase === "checking"}
-                  onPress={() => void runCheck(false)}
+                  onPress={() => void (updPhase === "error" && updRetry === "download" ? runDownload() : runCheck(false))}
                 >
-                  {updPhase === "error" ? "重试" : "检查更新"}
+                  {updPhase === "error" ? (updRetry === "download" ? "重新下载" : "重试检查") : "检查更新"}
                 </Button>
               )}
             </div>
@@ -1452,8 +1537,12 @@ export function Toast({ text, type }: { text: string; type: "ok" | "err" | "info
         ? "bg-[var(--ink)] text-[var(--surface)]"
         : "bg-surface text-ink shadow-float";
   return (
-    <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] pointer-events-none">
-      <div className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-[12.5px] shadow-float ${skin}`}>
+    <div
+      className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] pointer-events-none w-max max-w-[calc(100vw-32px)]"
+      role={type === "err" ? "alert" : "status"}
+      aria-live={type === "err" ? "assertive" : "polite"}
+    >
+      <div className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-[12.5px] shadow-float break-words [overflow-wrap:anywhere] ${skin}`}>
         <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
         {text}
       </div>
@@ -1469,4 +1558,3 @@ export function SpinnerOverlay({ show }: { show: boolean }) {
     </div>
   );
 }
-

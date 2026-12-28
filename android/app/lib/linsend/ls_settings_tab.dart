@@ -10,6 +10,7 @@ import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/pages/language_page.dart';
 import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -368,9 +369,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     subtitle: '发送时算校验和、接收时核对，坏文件不会被当成好的收下',
                     icon: Icons.verified_outlined,
                     value: settings.createChecksums && settings.verifyChecksums,
-                    onChanged: (v) {
-                      context.ref.notifier(settingsProvider).setCreateChecksums(v);
-                      context.ref.notifier(settingsProvider).setVerifyChecksums(v);
+                    onChanged: (v) async {
+                      await context.ref.notifier(settingsProvider).setCreateChecksums(v);
+                      await context.ref.notifier(settingsProvider).setVerifyChecksums(v);
+                      await context.ref.notifier(serverProvider).restartServerFromSettings();
+                      if (!mounted) return;
                       showLsToast(context, v ? '已开启文件校验' : '已关闭文件校验');
                     },
                   ),
@@ -379,7 +382,12 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     subtitle: '与对方互换证书，逐次校验指纹；关闭后退回 http',
                     icon: Icons.lock_outline_rounded,
                     value: settings.https,
-                    onChanged: (v) => context.ref.notifier(settingsProvider).setHttps(v),
+                    onChanged: (v) async {
+                      await context.ref.notifier(settingsProvider).setHttps(v);
+                      await context.ref.notifier(serverProvider).restartServerFromSettings();
+                      if (!mounted) return;
+                      showLsToast(context, v ? '已切换为 HTTPS（接收服务已重启）' : '已切换为 HTTP（接收服务已重启）');
+                    },
                   ),
                   LsSwitchRow(
                     title: '完成即保存到历史',
@@ -430,7 +438,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               style: TextStyle(color: ls.textDim, fontSize: 11),
             ),
           ),
-          const SizedBox(height: Ls.navSpace),
+          SizedBox(height: Ls.navSpace + MediaQuery.paddingOf(context).bottom),
         ],
       ),
     );
@@ -453,23 +461,27 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
     showLsToast(context, '已恢复默认下载目录');
   }
 
-  void _saveAlias(String value) {
+  Future<void> _saveAlias(String value) async {
     final v = value.trim();
     if (v.isEmpty) {
       showLsToast(context, '名称不能为空', error: true);
       return;
     }
-    context.ref.notifier(settingsProvider).setAlias(v);
-    showLsToast(context, '已保存，对方刷新后可见');
+    await context.ref.notifier(settingsProvider).setAlias(v);
+    await context.ref.notifier(serverProvider).restartServerFromSettings();
+    if (!mounted) return;
+    showLsToast(context, '已保存并重启接收服务');
   }
 
-  void _savePort(String value) {
+  Future<void> _savePort(String value) async {
     final p = int.tryParse(value.trim());
     if (p == null || p < 1024 || p > 65535) {
       showLsToast(context, '端口范围 1024 - 65535', error: true);
       return;
     }
-    context.ref.notifier(settingsProvider).setPort(p);
+    await context.ref.notifier(settingsProvider).setPort(p);
+    await context.ref.notifier(serverProvider).restartServerFromSettings();
+    if (!mounted) return;
     showLsToast(context, '端口已改为 $p，接收服务已重启');
   }
 }

@@ -78,9 +78,14 @@ pub async fn run(state: Arc<AppState>) {
     tokio::spawn(async move { announce_loop(ann_state, ann_sock).await });
 
     tokio::spawn(async move {
+        let mut ticks = 0u32;
         loop {
             tokio::time::sleep(Duration::from_secs(4)).await;
             state.mark_offline(12_000).await;
+            ticks = ticks.wrapping_add(1);
+            if ticks % 15 == 0 {
+                crate::api::cleanup_expired_sessions(&state, Duration::from_secs(30 * 60)).await;
+            }
         }
     });
 }
@@ -121,7 +126,7 @@ async fn recv_loop(state: Arc<AppState>, sock: Arc<UdpSocket>) {
                     let dev_probe = dev.clone();
                     tokio::spawn(async move {
                         if let Ok((info2, proto)) =
-                            crate::client::probe(&dev_probe.ip, dev_probe.port).await
+                            crate::client::probe_with_pin(&dev_probe.ip, dev_probe.port, Some(&dev_probe.id)).await
                         {
                             if info2.fingerprint == dev_probe.id {
                                 st2.pin_device_protocol(&dev_probe.id, &proto).await;

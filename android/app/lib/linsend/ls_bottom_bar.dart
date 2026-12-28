@@ -160,7 +160,7 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     // 第二版稿子的形态：任务坞浮在导航行上方，导航行本身收缩成一条文字行
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
-      padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom > 0 ? 8 : 14),
+      padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom + (bottom > 0 ? 8 : 14)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
