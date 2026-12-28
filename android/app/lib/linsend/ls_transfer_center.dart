@@ -384,6 +384,11 @@ class TaskCenterPage extends StatelessWidget {
                           padding: const EdgeInsets.only(right: 6, bottom: 6),
                           child: LsProgress(value: progress, height: 5),
                         ),
+                      if (task.status == MultiSendStatus.sending)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6, bottom: 6),
+                          child: _TaskSpeedChart(task: task, sessions: sessions, transfers: transfers, ls: ls),
+                        ),
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: Text(
@@ -475,4 +480,158 @@ class TaskCenterPage extends StatelessWidget {
         return (lsT(context, '已中断 · 应用上次退出时未完成', 'Interrupted · app exited before completion'), ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309));
     }
   }
+}
+
+/// Recent throughput for one active task. Lives only while the card is mounted
+/// and stops its timer as soon as the task leaves the sending state.
+class _TaskSpeedChart extends StatefulWidget {
+  final MultiSendTask task;
+  final Map<String, SendSessionState> sessions;
+  final FileTransferNotifier transfers;
+  final LsColor ls;
+  const _TaskSpeedChart({required this.task, required this.sessions, required this.transfers, required this.ls});
+
+  @override
+  State<_TaskSpeedChart> createState() => _TaskSpeedChartState();
+}
+
+class _TaskSpeedChartState extends State<_TaskSpeedChart> {
+  final List<double> _samples = [];
+  Timer? _timer;
+  int? _lastBytes;
+  int _lastAt = 0;
+  double _speed = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TaskSpeedChart old) {
+    super.didUpdateWidget(old);
+    if (old.task.id != widget.task.id || old.task.status != widget.task.status) _sync();
+  }
+
+  void _sync() {
+    _timer?.cancel();
+    _timer = null;
+    _samples.clear();
+    _lastBytes = null;
+    _speed = 0;
+    if (widget.task.status != MultiSendStatus.sending || widget.task.sessionId == null) return;
+    _lastAt = DateTime.now().millisecondsSinceEpoch;
+    _lastBytes = _bytesDone(widget.task, widget.sessions, widget.transfers);
+    _timer = Timer.periodic(const Duration(milliseconds: 350), (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted || widget.task.status != MultiSendStatus.sending) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final bytes = _bytesDone(widget.task, widget.sessions, widget.transfers);
+    final dt = now - _lastAt;
+    if (dt > 0 && _lastBytes != null) {
+      final instant = (bytes - _lastBytes!).clamp(0, 1 << 50) * 1000 / dt;
+      _speed = _speed <= 0 ? instant : _speed * 0.55 + instant * 0.45;
+      setState(() {
+        _samples.add(_speed);
+        if (_samples.length > 28) _samples.removeAt(0);
+      });
+    }
+    _lastAt = now;
+    _lastBytes = bytes;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = widget.ls;
+    return Row(
+      children: [
+        SizedBox(
+          width: 92,
+          height: 26,
+          child: CustomPaint(painter: _SparkPainter(samples: _samples, color: ls.accent, grid: ls.line)),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          _samples.isEmpty ? lsT(context, '测速中…', 'Measuring…') : '${_formatBytes(_speed.round())}/s',
+          style: TextStyle(color: ls.textDim, fontSize: 10.5, fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
+    );
+  }
+}
+
+class _SparkPainter extends CustomPainter {
+  final List<double> samples;
+  final Color color;
+  final Color grid;
+  const _SparkPainter({required this.samples, required this.color, required this.grid});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, size.height - 1), Offset(size.width, size.height - 1), base);
+    if (samples.length < 2) return;
+    final maxValue = samples.fold<double>(0, (a, b) => a > b ? a : b);
+    if (maxValue <= 0) return;
+    final path = Path();
+    final fill = Path();
+    for (var i = 0; i < samples.length; i++) {
+      final x = size.width * i / (samples.length - 1);
+      final y = size.height - 3 - (size.height - 6) * (samples[i] / maxValue).clamp(0.0, 1.0);
+      if (i == 0) {
+        path.moveTo(x, y);
+        fill.moveTo(x, size.height - 1);
+        fill.lineTo(x, y);
+      } else {
+        path.lineTo(x, y);
+        fill.lineTo(x, y);
+      }
+    }
+    fill
+      ..lineTo(size.width, size.height - 1)
+      ..close();
+    canvas.drawPath(fill, Paint()..color = color.withValues(alpha: 0.12));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    final last = samples.last;
+    final lastY = size.height - 3 - (size.height - 6) * (last / maxValue).clamp(0.0, 1.0);
+    canvas.drawCircle(Offset(size.width, lastY), 2.3, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter old) => old.samples != samples || old.color != color;
+}
+
+int _bytesDone(MultiSendTask task, Map<String, SendSessionState> sessions, FileTransferNotifier transfers) {
+  final sid = task.sessionId;
+  if (sid == null) return 0;
+  final session = sessions[sid];
+  if (session == null) return 0;
+  var done = 0.0;
+  for (final entry in session.files.entries) {
+    done += entry.value.file.size * transfers.getProgress(sessionId: sid, fileId: entry.key);
+  }
+  return done.round();
 }
