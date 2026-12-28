@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.1**：`LanSend_1.7.1_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4) 的 Assets 中）
-- **安卓 1.7.4**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4)）
+- **Windows 1.7.1**：`LanSend_1.7.1_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1) 的 Assets 中）
+- **安卓 1.7.4**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1)）
   - `LanShare-1.7.4-arm64-v8a.apk` — 47.1 MB，绝大多数手机
   - `LanShare-1.7.4-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
   - `LanShare-1.7.4-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.4 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4) 中；SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.1 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.1) 中；Release 标签对应桌面端版本，Android 资产版本为 1.7.4。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
