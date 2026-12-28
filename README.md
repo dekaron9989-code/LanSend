@@ -2,6 +2,13 @@
 
 把「选文件 → 等对方接收」的局域网互传，改成**像微信一样按设备聊天**：桌面端与安卓端互通，文字和文件混排，同一个 Wi-Fi 下直传，不经过任何服务器。
 
+![Uploading shot-155-image2.png…]()
+
+![Uploading shot-173.png…]()
+
+
+
+
 - **桌面端**：Rust + Tauri 2 + React/HeroUI（Windows，NSIS 安装包）
 - **安卓端**：Flutter（基于 [LocalSend](https://github.com/localsend/localsend) 1.19.1 二次开发，`com.lansend.app`）
 - **协议**：LocalSend Protocol v2 / v2.2 兼容（HTTPS 自签证书 + UDP 组播发现，端口 53317）
