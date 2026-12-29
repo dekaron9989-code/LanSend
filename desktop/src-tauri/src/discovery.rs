@@ -79,12 +79,22 @@ pub async fn run(state: Arc<AppState>) {
 
     tokio::spawn(async move {
         let mut ticks = 0u32;
+        let (expired, bytes) = crate::api::cleanup_stale_partials(&state, Duration::from_secs(7 * 24 * 3600)).await;
+        if expired > 0 {
+            crate::debug_log(&format!("partial gc startup removed={expired} bytes={bytes}"));
+        }
         loop {
             tokio::time::sleep(Duration::from_secs(4)).await;
             state.mark_offline(12_000).await;
             ticks = ticks.wrapping_add(1);
             if ticks % 15 == 0 {
                 crate::api::cleanup_expired_sessions(&state, Duration::from_secs(30 * 60)).await;
+            }
+            if ticks % 900 == 0 {
+                let (expired, bytes) = crate::api::cleanup_stale_partials(&state, Duration::from_secs(7 * 24 * 3600)).await;
+                if expired > 0 {
+                    crate::debug_log(&format!("partial gc hourly removed={expired} bytes={bytes}"));
+                }
             }
         }
     });

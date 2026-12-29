@@ -971,3 +971,125 @@ pub async fn cleanup_expired_sessions(st: &Arc<AppState>, max_age: Duration) {
         .await;
     }
 }
+
+/// Remove abandoned receive checkpoints after `max_age`. Only an owned pair
+/// (`<target>.part.meta` + `<target>.part`) is eligible, and the target must
+/// not currently be reserved by an accepted upload (including paused ones).
+pub async fn cleanup_stale_partials(st: &Arc<AppState>, max_age: Duration) -> (usize, u64) {
+    let dir = std::path::PathBuf::from(st.settings.read().await.download_dir.clone());
+    let reserved = st.reservations.lock().await.clone();
+    let now = std::time::SystemTime::now();
+    tokio::task::spawn_blocking(move || cleanup_stale_partials_in(&dir, now, max_age, &reserved))
+        .await
+        .unwrap_or((0, 0))
+}
+
+pub(crate) fn cleanup_stale_partials_in(
+    dir: &std::path::Path,
+    now: std::time::SystemTime,
+    max_age: Duration,
+    reserved: &HashSet<PathBuf>,
+) -> (usize, u64) {
+    fn walk(
+        dir: &std::path::Path,
+        now: std::time::SystemTime,
+        max_age: Duration,
+        reserved: &HashSet<PathBuf>,
+        depth: u8,
+        removed: &mut usize,
+        bytes: &mut u64,
+    ) {
+        if depth > 8 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && !kind.is_symlink() {
+                walk(&path, now, max_age, reserved, depth + 1, removed, bytes);
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let Some(meta_name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(target_name) = meta_name.strip_suffix(".part.meta") else { continue };
+            let target = path.with_file_name(target_name);
+            if reserved.contains(&target) {
+                continue;
+            }
+            let part = target.with_file_name(format!("{target_name}.part"));
+            let stale = |p: &std::path::Path| {
+                std::fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|modified| now.duration_since(modified).ok())
+                    .map(|age| age >= max_age)
+                    .unwrap_or(false)
+            };
+            // Never delete a sidecar whose data is still fresh. Both members
+            // must be old so a crash between creating them is handled safely.
+            if !stale(&path) {
+                continue;
+            }
+            let Ok(part_meta) = std::fs::metadata(&part) else { continue };
+            if !part_meta.is_file() || !stale(&part) {
+                continue;
+            }
+            if std::fs::remove_file(&part).is_ok() {
+                if std::fs::remove_file(&path).is_ok() {
+                    *removed += 1;
+                    *bytes += part_meta.len();
+                }
+            }
+        }
+    }
+    let mut removed = 0usize;
+    let mut bytes = 0u64;
+    walk(dir, now, max_age, reserved, 0, &mut removed, &mut bytes);
+    (removed, bytes)
+}
+
+#[cfg(test)]
+mod partial_gc_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn age_file(path: &std::path::Path, age: Duration) {
+        let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.set_modified(SystemTime::now() - age).unwrap();
+    }
+
+    #[test]
+    fn removes_only_old_unreserved_owned_pairs() {
+        let root = std::env::temp_dir().join(format!("linsend-gc-{}", util::now_ms()));
+        let nested = root.join("folder");
+        std::fs::create_dir_all(&nested).unwrap();
+        let active = root.join("active.bin");
+        let abandoned = nested.join("abandoned.bin");
+        let fresh = root.join("fresh.bin");
+        let user_file = root.join("notes.part");
+        for base in [&active, &abandoned, &fresh] {
+            std::fs::write(format!("{}.part", base.to_string_lossy()), b"partial").unwrap();
+            std::fs::write(format!("{}.part.meta", base.to_string_lossy()), b"{}").unwrap();
+        }
+        std::fs::write(&user_file, b"not ours").unwrap();
+        let old = Duration::from_secs(8 * 24 * 3600);
+        for suffix in [".part", ".part.meta"] {
+            age_file(std::path::Path::new(&format!("{}{}", active.to_string_lossy(), suffix)), old);
+            age_file(std::path::Path::new(&format!("{}{}", abandoned.to_string_lossy(), suffix)), old);
+        }
+        age_file(&user_file, old);
+        let mut reserved = HashSet::new();
+        reserved.insert(active.clone());
+        let (count, bytes) = cleanup_stale_partials_in(&root, SystemTime::now(), Duration::from_secs(7 * 24 * 3600), &reserved);
+        assert_eq!((count, bytes), (1, 7));
+        assert!(PathBuf::from(format!("{}.part", abandoned.to_string_lossy())).exists() == false);
+        assert!(PathBuf::from(format!("{}.part.meta", abandoned.to_string_lossy())).exists() == false);
+        assert!(PathBuf::from(format!("{}.part", active.to_string_lossy())).exists());
+        assert!(PathBuf::from(format!("{}.part", fresh.to_string_lossy())).exists());
+        assert!(user_file.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

@@ -70,7 +70,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
             child: _statusCard(context, ls, server, localIps, settings.https),
@@ -83,10 +83,17 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
           if (history.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-              child: LsEmpty(
-                icon: Icons.inbox_rounded,
-                title: '还没有收到内容',
-                subtitle: '让对方在 LanShare 里点你的设备，或手动输入你的 IP:${server?.port ?? 53317}。',
+              child: LsCard(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.inbox_rounded, size: 18, color: ls.textDim),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text('还没有收到内容 · 对方连接后发来的文件会显示在这里', style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.35)),
+                    ),
+                  ],
+                ),
               ),
             )
           else if (ls.isPixel)
@@ -110,7 +117,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
               child: LsCard(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
                 child: Column(
                   children: [
                     for (final entry in history.take(6)) _historyTile(context, ls, entry),
@@ -122,7 +129,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
             child: LsCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
               child: Column(
                 children: [
                   LsSwitchRow(
@@ -168,299 +175,53 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
   ) {
     final running = server != null;
     final port = server?.port ?? 53317;
-    final motion = LsMotion.of(context);
     final statusChip = LsChip(label: running ? '在线' : '离线', color: running ? const Color(0xFF22C55E) : const Color(0xFFEF4444));
-
-    if (ls.isAurora) {
-      return LsCard(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: LsLiquidOrb(
-                size: 140,
-                motion: motion,
-                centerLabel: running ? '监听中' : '已停止',
-                subLabel: 'LAN · $port',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(running ? '接收站 · 接收中' : '接收站 · 已停止', style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 3),
-                      Text(
-                        running ? '端口 $port · ${https ? "加密传输 https" : "明文传输 http"}' : '下拉重开应用或检查端口占用',
-                        style: TextStyle(color: ls.textDim, fontSize: 11.5),
-                      ),
-                    ],
-                  ),
-                ),
-                statusChip,
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(color: const Color(0x99FFFFFF), borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _addressCaption(ls),
-                  const SizedBox(height: 6),
-                  _ipRows(context, ls, localIps, port),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (ls.isNeon) {
-      return Container(
-        decoration: BoxDecoration(
-          color: const Color(0xE60A1124),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.45), width: 1.2),
-          boxShadow: [BoxShadow(color: LsColor.neonCyan.withValues(alpha: 0.14), blurRadius: 20, offset: const Offset(0, 8))],
-        ),
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text('RECEIVER // STATUS', style: TextStyle(color: LsColor.neonCyan, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-                      const Spacer(),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: running ? LsColor.neonLime : const Color(0xFFFF4D6D),
-                          borderRadius: BorderRadius.circular(1.5),
-                          boxShadow: [BoxShadow(color: (running ? LsColor.neonLime : const Color(0xFFFF4D6D)).withValues(alpha: 0.7), blurRadius: 6)],
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        running ? 'ONLINE' : 'OFFLINE',
-                        style: TextStyle(color: running ? LsColor.neonLime : const Color(0xFFFF4D6D), fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.0),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      LsRadar(size: 104, motion: motion),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(running ? '接收站 · 接收中' : '接收站 · 已停止', style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 4),
-                            Text('PORT $port · ${https ? "HTTPS" : "HTTP"}', style: TextStyle(color: ls.textDim, fontSize: 10.5, fontFamily: 'monospace', letterSpacing: 0.6)),
-                            const SizedBox(height: 9),
-                            statusChip,
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF081120),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.30), width: 1),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _addressCaption(ls),
-                        const SizedBox(height: 6),
-                        _ipRows(context, ls, localIps, port, ipColor: LsColor.neonCyan, iconColor: LsColor.neonCyan, fontFamily: 'monospace'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _HudFramePainter(LsColor.neonCyan.withValues(alpha: 0.85))))),
-          ],
-        ),
-      );
-    }
-
-    if (ls.isPixel) {
-      return PixelWindow(
-        title: 'INBOX.EXE',
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const PixelEnvelope(size: 54),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        running ? '接收中' : '已停止',
-                        style: const TextStyle(color: LsColor.pixelInk, fontSize: 16, fontWeight: FontWeight.w800, fontFamily: kLsPixelFont, letterSpacing: 0.6),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${running ? "ONLINE" : "OFFLINE"} · PORT $port · ${https ? "HTTPS" : "HTTP"}',
-                        style: const TextStyle(color: LsColor.pixelInk, fontSize: 8.5, fontFamily: kLsPixelLatin, fontWeight: FontWeight.w700, letterSpacing: 0.4),
-                      ),
-                    ],
-                  ),
-                ),
-                statusChip,
-              ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: LsColor.pixelLight.surfaceAlt, border: Border.all(color: LsColor.pixelInk, width: 2)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _addressCaption(ls),
-                  const SizedBox(height: 6),
-                  _ipRows(context, ls, localIps, port, ipColor: LsColor.pixelBlue, iconColor: LsColor.pixelInk, fontFamily: kLsPixelFont),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (ls.isHolo) {
-      return Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: LsColor.holoInk, width: 2),
-          boxShadow: const [BoxShadow(color: LsColor.holoInk, offset: Offset(4, 4))],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const HoloStripe(height: 13),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: LsHoloOrb(
-                      size: 146,
-                      motion: motion,
-                      pct: running ? 1.0 : 0.0,
-                      centerLabel: running ? '接收就绪' : '已停止',
-                      subLabel: 'PORT $port',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          running ? '接收站 · 接收中' : '接收站 · 已停止',
-                          style: const TextStyle(color: LsColor.holoInk, fontSize: 15, fontWeight: FontWeight.w900),
-                        ),
-                      ),
-                      statusChip,
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: LsColor.holoInk, width: 2),
-                      boxShadow: const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _addressCaption(ls),
-                        const SizedBox(height: 6),
-                        _ipRows(context, ls, localIps, port),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 老主题：原样
     return LsCard(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 7),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(gradient: ls.grad, borderRadius: BorderRadius.circular(15)),
-                child: const Icon(Icons.download_rounded, color: Colors.white, size: 24),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: ls.accentSoft, borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 11)),
+                child: Icon(running ? Icons.wifi_tethering_rounded : Icons.wifi_tethering_off_rounded, size: 18, color: ls.accent),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 9),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(running ? '接收服务 · 接收中' : '接收服务 · 已停止', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2)),
+                    const SizedBox(height: 2),
                     Text(
-                      running ? '接收服务已开启' : '接收服务未启动',
-                      style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      running ? '端口 $port · ${https ? "加密传输 https" : "明文传输 http"}' : '下拉重开应用或检查端口占用',
-                      style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                      running ? '端口 $port · ${https ? "HTTPS 加密" : "HTTP 明文"}' : '下拉重开应用或检查端口占用',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.2),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
               statusChip,
             ],
           ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(color: ls.surfaceAlt, borderRadius: BorderRadius.circular(Ls.rSm)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _addressCaption(ls),
-                const SizedBox(height: 6),
-                _ipRows(context, ls, localIps, port),
-              ],
-            ),
+          const SizedBox(height: 7),
+          Divider(height: 1, color: ls.line),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: _addressCaption(ls),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: _ipRows(context, ls, localIps, port)),
+            ],
           ),
         ],
       ),
@@ -468,8 +229,8 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
   }
 
   Widget _addressCaption(LsColor ls, {Color? color}) => Text(
-        '本机地址（对方手动连接时填这个）',
-        style: TextStyle(color: color ?? ls.textDim, fontSize: 11),
+        '本机地址 · 点按复制',
+        style: TextStyle(color: color ?? ls.textDim, fontSize: 10.5),
       );
 
   Widget _ipRows(
@@ -561,27 +322,4 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
             },
     );
   }
-}
-
-class _HudFramePainter extends CustomPainter {
-  final Color color;
-
-  const _HudFramePainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.square;
-    const l = 12.0;
-    canvas.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, 0)..lineTo(size.width, 0)..lineTo(size.width, l), p);
-    canvas.drawPath(Path()..moveTo(0, size.height - l)..lineTo(0, size.height)..lineTo(l, size.height), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, size.height)..lineTo(size.width, size.height)..lineTo(size.width, size.height - l), p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _HudFramePainter oldDelegate) => oldDelegate.color != color;
 }

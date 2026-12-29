@@ -140,9 +140,9 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       (ThemeMode.dark, '深色'),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
                   Divider(height: 1, color: ls.line),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 9),
                   Row(
                     children: [
                       Text(lsT(context, '主题包', 'Themes'), style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
@@ -163,7 +163,7 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 7),
                   for (final group in const [
                     (title: '核心主题 · 经典渐变', enTitle: 'Core · Classic gradients', hint: '稳定、清晰，适合日常长期使用', enHint: 'Stable and clear for everyday use', skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite]),
                     (title: '质感主题 · 柔和材质', enTitle: 'Textured · Soft materials', hint: '宣纸、雾面与深色高级质感', enHint: 'Paper, mist, and premium dark surfaces', skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss]),
@@ -186,38 +186,24 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                         ],
                       ),
                     ),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final scale = MediaQuery.textScalerOf(context).scale(1.0);
-                        final columns = scale >= 1.8
-                            ? 2
-                            : scale >= 1.3 || constraints.maxWidth < 360
-                                ? 3
-                                : 4;
-                        return GridView.count(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: EdgeInsets.zero,
-                          crossAxisCount: columns,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: scale >= 1.8 ? 0.95 : scale >= 1.3 ? 0.85 : 0.8,
-                          children: [
-                            for (final skin in group.skins)
-                              _SkinSwatch(
-                                skin: skin,
-                                selected: currentSkin == skin,
-                                ls: ls,
-                                onTap: () {
-                                  context.ref.notifier(lsSkinProvider).set(skin);
-                                  showLsToast(context, lsT(context, '已切换主题：${skin.label}', 'Theme changed: ${lsSkinLabel(skin, true)}'));
-                                },
-                                onLongPress: () => _showThemePreview(context, skin),
-                              ),
-                          ],
-                        );
-                      },
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [
+                        for (final skin in group.skins)
+                          _SkinSwatch(
+                            skin: skin,
+                            selected: currentSkin == skin,
+                            ls: ls,
+                            onTap: () {
+                              context.ref.notifier(lsSkinProvider).set(skin);
+                              showLsToast(context, lsT(context, '已切换主题：${skin.label}', 'Theme changed: ${lsSkinLabel(skin, true)}'));
+                            },
+                            onLongPress: () => _showThemePreview(context, skin),
+                          ),
+                      ],
                     ),
+                    const SizedBox(height: 9),
                     const SizedBox(height: 12),
                   ],
                   const SizedBox(height: 12),
@@ -1021,172 +1007,53 @@ class _SkinSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = LsColor.paletteOf(skin, Brightness.light);
-    Color bg;
-    Gradient? gradient;
-    if (selected) {
-      if (ls.isPixel) {
-        bg = LsColor.pixelYellow;
-      } else if (ls.isAurora) {
-        bg = const Color(0xFFEDE9FF);
-      } else if (ls.isNeon) {
-        bg = const Color(0xFF10263A);
-      } else if (ls.isHolo) {
-        bg = Colors.white;
-        gradient = LsColor.holoGrad;
-      } else {
-        bg = ls.accentSoft;
-      }
-    } else {
-      bg = ls.isNeon
-          ? const Color(0xFF0A1322)
-          : ls.isPixel
-              ? ls.surface
-              : ls.isHolo
-                  ? const Color(0xCCFFFFFF)
-                  : ls.surfaceAlt;
-    }
-    final borderColor = selected
-        ? (ls.isPixel || ls.isHolo ? ls.line : ls.accent)
-        : (ls.isNeon ? ls.line.withValues(alpha: 0.75) : ls.line);
-    final borderWidth = selected ? (ls.isPixel || ls.isHolo ? 2.0 : 1.6) : 1.0;
-    final labelColor = selected
-        ? (ls.isNeon ? ls.accent : (ls.isPixel || ls.isHolo) ? ls.text : ls.accent)
-        : ls.textDim;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
-        decoration: BoxDecoration(
-          color: bg,
-          gradient: gradient,
-          borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : ls.isHolo ? 14 : 14),
-          border: Border.all(color: borderColor, width: borderWidth),
-          boxShadow: (ls.isPixel || ls.isHolo) && selected
-              ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(2, 2))]
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(height: 50, child: Center(child: _preview(context, palette))),
-            const SizedBox(height: 5),
-            Text(
-              lsT(context, skin.label, lsSkinLabel(skin, true)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: labelColor,
-                fontSize: 10.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                fontFamily: ls.isPixel ? kLsPixelFont : null,
-                height: 1.2,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// A miniature real chat surface: themed background, outgoing gradient bubble,
-  /// incoming bubble and primary accent. The old icons only hinted at the material.
-  Widget _preview(BuildContext context, LsColor palette) {
-    final radius = skin == LsSkin.pixel
-        ? 3.0
-        : skin == LsSkin.neon
-            ? 6.0
-            : skin == LsSkin.holo
-                ? 13.0
-                : 11.0;
-    final bubbleRadius = skin == LsSkin.pixel
-        ? 2.0
-        : skin == LsSkin.neon
-            ? 3.0
-            : 7.0;
+    final palette = LsColor.paletteOf(skin, skin.fixedBrightness ?? Brightness.light);
+    final c1 = palette.bubbleOut.first;
+    final c2 = palette.bubbleOut.length > 1 ? palette.bubbleOut.last : palette.accent;
+    final activeColor = ls.isNeon ? ls.accent : ls.accent;
     return Semantics(
-      label: lsT(context, '${skin.label}聊天气泡预览', '${lsSkinLabel(skin, true)} chat bubble preview'),
-      child: Container(
-        width: 52,
-        height: 48,
-        padding: const EdgeInsets.fromLTRB(6, 6, 6, 5),
-        decoration: BoxDecoration(
-          color: palette.bg,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(
-            color: skin == LsSkin.pixel || skin == LsSkin.holo ? palette.line : palette.line.withValues(alpha: 0.8),
-            width: skin == LsSkin.pixel || skin == LsSkin.holo ? 1.4 : 1,
+      button: true,
+      selected: selected,
+      label: '${lsT(context, skin.label, lsSkinLabel(skin, true))}，${lsT(context, '长按预览', 'long press to preview')}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: selected ? ls.accentSoft : ls.surfaceAlt,
+            borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isHolo ? 9 : 11),
+            border: Border.all(color: selected ? activeColor : ls.line, width: selected ? 1.6 : 1),
+            boxShadow: selected && (ls.isPixel || ls.isHolo) ? ls.cardShadow : null,
           ),
-          boxShadow: skin == LsSkin.pixel || skin == LsSkin.holo
-              ? [BoxShadow(color: palette.line, offset: const Offset(2, 2))]
-              : null,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                width: 27,
-                height: 12,
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                alignment: Alignment.centerRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 15,
+                height: 15,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: palette.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
-                  borderRadius: BorderRadius.circular(bubbleRadius),
-                ),
-                child: Container(
-                  width: 11,
-                  height: 2,
-                  color: palette.bubbleOutText.withValues(alpha: 0.85),
+                  shape: ls.isPixel ? BoxShape.rectangle : BoxShape.circle,
+                  borderRadius: ls.isPixel ? BorderRadius.circular(2) : null,
+                  gradient: LinearGradient(colors: [c1, c2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  border: Border.all(color: palette.surface, width: 1.2),
                 ),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                width: 30,
-                height: 11,
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                alignment: Alignment.centerLeft,
-                decoration: BoxDecoration(
-                  color: palette.bubbleIn,
-                  borderRadius: BorderRadius.circular(bubbleRadius),
-                  border: Border.all(color: palette.line.withValues(alpha: 0.55), width: 0.6),
-                ),
-                child: Container(
-                  width: 12,
-                  height: 2,
-                  color: palette.text.withValues(alpha: 0.55),
+              const SizedBox(width: 6),
+              Text(
+                lsT(context, skin.label, lsSkinLabel(skin, true)),
+                style: TextStyle(
+                  color: selected ? (ls.isNeon ? ls.accent : ls.text) : ls.textDim,
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                  fontFamily: ls.isPixel ? kLsPixelFont : null,
+                  height: 1.1,
                 ),
               ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: BorderRadius.circular(bubbleRadius),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Container(
-                  width: 9,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: palette.accentSoft,
-                    borderRadius: BorderRadius.circular(bubbleRadius),
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

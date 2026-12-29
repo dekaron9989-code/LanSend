@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.5**：`LanSend_1.7.5_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.5) 的 Assets 中）
-- **安卓 1.10.7**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.5)）
-  - `LanShare-1.10.7-arm64-v8a.apk` — 47.4 MB，绝大多数手机
-  - `LanShare-1.10.7-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
-  - `LanShare-1.10.7-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
+- **Windows 1.7.6**：`LanSend_1.7.6_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6) 的 Assets 中）
+- **安卓 1.10.8**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6)）
+  - `LanShare-1.10.8-arm64-v8a.apk` — 47.4 MB，绝大多数手机
+  - `LanShare-1.10.8-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
+  - `LanShare-1.10.8-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.5 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.5) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.7。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.6 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.8。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,18 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.5 / 安卓端 1.10.7）
+## 当前版本（桌面端 1.7.6 / 安卓端 1.10.8）
+
+### 安卓端 1.10.8 · 紧凑主题选择与接收页
+
+- 设置页 13 套主题由大预览卡墙改为 34dp 紧凑色点标签，保留选中描边/文字强调与长按完整场景预览；核心主题一行四个，减少滚动。
+- 接收页状态卡统一为单块紧凑布局，不再因极光/霓虹等主题占据超大展示区域；服务状态、端口、协议、在线标识和可复制地址集中显示。
+- 空接收历史改为单行提示卡，接收开关卡减少内边距，三项开关在模拟器首屏全部可见。
+
+### 桌面端 1.7.6 · 过期续传分片清理
+
+- 启动时及每小时清理下载目录中超过 7 天、同时具备 `.part` 与 `.part.meta` 的废弃接收分片。
+- 活动会话占用的目标、新旧不一的半成品、只有普通 `.part` 后缀的用户文件不会清理；原逻辑仍保留未过期分片供续传。
 
 ### 安卓端 1.10.7 · 紧凑本机信息、帮助与关于拆分
 
@@ -90,13 +101,13 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 - 传输历史可按条移除记录（不删磁盘文件），也可一键清空已完成文件历史；文字聊天和进行中/失败任务保留。
 - 设置页加入 13 套与安卓对应的主题配色并持久化，标题栏随固定明暗主题同步。
 
-### 安卓 1.10.7 · 跨连接断点续传
+### 安卓 1.10.8 · 跨连接断点续传
 
 - 发送端解析接收端 `prepare-upload` 返回的已确认偏移，Rust 原生按偏移 seek 或跳过字节流前缀，上传只发送剩余区间；进度按完整大小计算。
 - 新设备默认发送 SHA-256，供接收端安全绑定同设备、同名、同大小、同哈希的 `.part`；显式关闭仍尊重用户设置，此时接收端会安全地完整重传。
 - 1 GiB 实测：取消后桌面保留 107,479,040 字节分片；重发日志确认 `offset=107479040`，最终 1,073,741,824 字节且源/接收 SHA-256 一致。
 
-### 安卓 1.10.7 · 无障碍语义与文件类型图标
+### 安卓 1.10.8 · 无障碍语义与文件类型图标
 
 - 全局开关行和列表入口统一暴露读屏语义：标题、说明、开关状态/当前值及可用性。
 - 任务摘要按首个文件扩展名显示图片、视频、音频、PDF、压缩包、APK、文本或 Office 类型图标。
