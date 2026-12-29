@@ -285,6 +285,7 @@ struct ProgressStream<S> {
     sent: u64,
     last_emit: Instant,
     cb: Arc<dyn Fn(u64, u64) + Send + Sync>,
+    control: Arc<crate::state::SendControl>,
 }
 
 impl<S: Stream<Item = Result<Bytes, std::io::Error>> + Unpin> Stream for ProgressStream<S> {
@@ -292,6 +293,26 @@ impl<S: Stream<Item = Result<Bytes, std::io::Error>> + Unpin> Stream for Progres
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
+        if this.control.is_cancelled() {
+            return Poll::Ready(Some(Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "已取消",
+            ))));
+        }
+        if this.control.is_paused() {
+            this.control.register_waker(cx.waker());
+            // Resume/cancel can race with waker registration; re-check after
+            // publishing it so a wake is never lost.
+            if this.control.is_paused() && !this.control.is_cancelled() {
+                return Poll::Pending;
+            }
+            if this.control.is_cancelled() {
+                return Poll::Ready(Some(Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "已取消",
+                ))));
+            }
+        }
         match Pin::new(&mut this.inner).poll_next(cx) {
             Poll::Ready(Some(Ok(chunk))) => {
                 this.sent += chunk.len() as u64;
@@ -318,6 +339,7 @@ pub async fn upload_file(
     path: &Path,
     size: u64,
     offset: u64,
+    control: Arc<crate::state::SendControl>,
     on_progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
 ) -> Result<()> {
     let url = format!(
@@ -343,6 +365,7 @@ pub async fn upload_file(
         sent: offset,
         last_emit: Instant::now(),
         cb: on_progress.clone(),
+        control,
     };
     let body = reqwest::Body::wrap_stream(stream);
     let mut req = build_client(Some(&dev.id), Duration::from_secs(4), Some(Duration::from_secs(6 * 60 * 60)))

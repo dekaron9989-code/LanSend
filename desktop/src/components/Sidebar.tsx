@@ -43,6 +43,10 @@ function preview(msg?: Message): string {
         ? out
           ? "发送失败"
           : "接收失败"
+        : msg.state === "canceled"
+          ? out
+            ? "已取消发送"
+            : "已取消"
         : msg.state === "sending"
           ? "正在发送"
           : msg.state === "receiving"

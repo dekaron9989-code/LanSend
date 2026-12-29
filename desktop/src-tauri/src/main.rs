@@ -137,6 +137,8 @@ fn main() {
             cmd_js_error,
             cmd_send_text,
             cmd_send_files,
+            cmd_pause_send,
+            cmd_cancel_send,
             cmd_answer_request,
             cmd_connect,
             cmd_set_alias,
@@ -807,6 +809,8 @@ async fn send_files_inner(
     pin: Option<String>,
 ) -> Result<(), String> {
     use futures_util::StreamExt;
+    let control = Arc::new(crate::state::SendControl::default());
+    st.send_controls.lock().await.insert(msg_id.to_string(), control.clone());
 
     // preview 只在「单条文字消息」时给：对端据此把它当聊天消息直接显示，不弹接收框。
     let single_preview = if entries.len() == 1 { preview } else { None };
@@ -841,6 +845,20 @@ async fn send_files_inner(
         ));
     }
 
+    if control.is_cancelled() {
+        let did = dev.id.clone();
+        let mid = msg_id.to_string();
+        st.update_message(&did, &mid, |m| {
+            m.state = "canceled".into();
+            m.err.clear();
+            for f in m.files.iter_mut() {
+                if f.status != "done" { f.status = "canceled".into(); }
+            }
+        }).await;
+        st.send_controls.lock().await.remove(msg_id);
+        return Ok(());
+    }
+
     let mut req = PrepareUploadRequest {
         info: st.info_snapshot().await,
         files: HashMap::new(),
@@ -867,16 +885,19 @@ async fn send_files_inner(
             let needs_pin = pin_required(&detail);
             let did = dev.id.clone();
             let mid = msg_id.to_string();
+            let canceled = control.is_cancelled();
             st.update_message(&did, &mid, |m| {
-                m.state = "failed".into();
-                m.err = detail.clone();
+                m.state = if canceled { "canceled".into() } else { "failed".into() };
+                m.err = if canceled { String::new() } else { detail.clone() };
                 for f in m.files.iter_mut() {
                     if f.status != "done" {
-                        f.status = "failed".into();
+                        f.status = if canceled { "canceled".into() } else { "failed".into() };
                     }
                 }
             })
             .await;
+            st.send_controls.lock().await.remove(msg_id);
+            if canceled { return Ok(()); }
             return if needs_pin {
                 Err(pin_marker(msg_id, &detail))
             } else {
@@ -904,7 +925,23 @@ async fn send_files_inner(
     }
 
     if session_id.is_empty() {
+        st.send_controls.lock().await.remove(msg_id);
         return Err("对端没返回会话 ID（这次传输被对端丢掉了）".into());
+    }
+
+    if control.is_cancelled() {
+        client::cancel_upload(dev, &session_id).await;
+        let did = dev.id.clone();
+        let mid = msg_id.to_string();
+        st.update_message(&did, &mid, |m| {
+            m.state = "canceled".into();
+            m.err.clear();
+            for f in m.files.iter_mut() {
+                if f.status != "done" { f.status = "canceled".into(); }
+            }
+        }).await;
+        st.send_controls.lock().await.remove(msg_id);
+        return Ok(());
     }
 
     let tasks = entries.into_iter().map(|(fid, path, size, _name)| {
@@ -914,7 +951,11 @@ async fn send_files_inner(
         let token = prepared.files.get(&fid).cloned().unwrap_or_default();
         let offset = prepared.offsets.get(&fid).copied().unwrap_or(0);
         let mid = msg_id.to_string();
+        let upload_control = control.clone();
         async move {
+            if upload_control.is_cancelled() {
+                return Err("已取消".to_string());
+            }
             if token.is_empty() {
                 return Err(format!("服务端没给出 {fid} 的传输令牌"));
             }
@@ -941,7 +982,7 @@ async fn send_files_inner(
                     .await;
                 });
             });
-            match client::upload_file(&dev, &session_id, &fid, &token, &path, size, offset, cb).await {
+            match client::upload_file(&dev, &session_id, &fid, &token, &path, size, offset, upload_control, cb).await {
                 Ok(_) => Ok(()),
                 Err(e) => Err(format!("{e}")),
             }
@@ -957,6 +998,21 @@ async fn send_files_inner(
                 first_err = Some(e);
             }
         }
+    }
+
+    st.send_controls.lock().await.remove(msg_id);
+    if control.is_cancelled() {
+        let did = dev.id.clone();
+        let mid = msg_id.to_string();
+        st.update_message(&did, &mid, |m| {
+            m.state = "canceled".into();
+            m.err.clear();
+            for f in m.files.iter_mut() {
+                if f.status != "done" { f.status = "canceled".into(); }
+            }
+        }).await;
+        client::cancel_upload(dev, &session_id).await;
+        return Ok(());
     }
 
     if let Some(detail) = first_err {
@@ -989,6 +1045,41 @@ async fn send_files_inner(
         }
     })
     .await;
+    Ok(())
+}
+
+/// Pauses/resumes all active upload streams of one outgoing file message.
+/// The HTTP requests stay open and already written bytes are not resent.
+#[tauri::command]
+async fn cmd_pause_send(
+    state: State<'_, Arc<AppState>>,
+    message_id: String,
+    paused: bool,
+) -> Result<bool, String> {
+    let control = state
+        .send_controls
+        .lock()
+        .await
+        .get(&message_id)
+        .cloned()
+        .ok_or_else(|| "当前没有可暂停的发送任务".to_string())?;
+    control.set_paused(paused);
+    Ok(paused)
+}
+
+#[tauri::command]
+async fn cmd_cancel_send(
+    state: State<'_, Arc<AppState>>,
+    message_id: String,
+) -> Result<(), String> {
+    let control = state
+        .send_controls
+        .lock()
+        .await
+        .get(&message_id)
+        .cloned()
+        .ok_or_else(|| "当前没有可取消的发送任务".to_string())?;
+    control.cancel();
     Ok(())
 }
 
@@ -1865,19 +1956,31 @@ async fn cmd_regenerate_code(state: State<'_, Arc<AppState>>) -> Result<SelfView
 /// 把 Windows 原生标题栏染成与界面一致的颜色（Win11 支持自定义标题栏底色，
 /// Win10 只能切成深色/浅色标题栏）。
 #[tauri::command]
-fn cmd_set_titlebar(window: tauri::Window, theme: String, overlay: Option<bool>) -> Result<(), String> {
+fn cmd_set_titlebar(
+    window: tauri::Window,
+    theme: String,
+    caption: Option<String>,
+    foreground: Option<String>,
+    overlay: Option<bool>,
+) -> Result<(), String> {
     let overlay = overlay.unwrap_or(false);
     #[cfg(target_os = "windows")]
     {
         match window.hwnd() {
             Ok(hwnd) => {
-                let r = winshell::set_caption(hwnd.0 as isize, &theme, overlay);
+                let r = winshell::set_caption(
+                    hwnd.0 as isize,
+                    &theme,
+                    overlay,
+                    caption.as_deref(),
+                    foreground.as_deref(),
+                );
                 crate::debug_log(&format!("titlebar theme={theme} overlay={overlay} rc={r:?}"));
             }
             Err(e) => crate::debug_log(&format!("titlebar hwnd err {e}")),
         }
     }
-    let _ = (&window, &theme, overlay);
+    let _ = (&window, &theme, &caption, &foreground, overlay);
     Ok(())
 }
 
@@ -1954,7 +2057,23 @@ mod winshell {
         (mix(c.0, scrim.0), mix(c.1, scrim.1), mix(c.2, scrim.2))
     }
 
-    pub fn set_caption(hwnd: isize, theme: &str, overlay: bool) -> [i32; 5] {
+    fn parse_hex(value: Option<&str>) -> Option<(u32, u32, u32)> {
+        let hex = value?.trim().trim_start_matches('#');
+        if hex.len() != 6 { return None; }
+        Some((
+            u32::from_str_radix(&hex[0..2], 16).ok()?,
+            u32::from_str_radix(&hex[2..4], 16).ok()?,
+            u32::from_str_radix(&hex[4..6], 16).ok()?,
+        ))
+    }
+
+    pub fn set_caption(
+        hwnd: isize,
+        theme: &str,
+        overlay: bool,
+        caption: Option<&str>,
+        foreground: Option<&str>,
+    ) -> [i32; 5] {
         let dark = theme == "dark";
         // 与 index.css 的 --canvas / --ink 对齐
         let (mut bg, mut fg) = if dark {
@@ -1962,6 +2081,10 @@ mod winshell {
         } else {
             ((244u32, 245u32, 247u32), (20u32, 22u32, 29u32))
         };
+        // Exact palette tokens come from the active CSS theme, including
+        // Android-style skins whose canvas is not the default light/dark.
+        if let Some(color) = parse_hex(caption) { bg = color; }
+        if let Some(color) = parse_hex(foreground) { fg = color; }
         if overlay {
             // 与 .ovl-mask 的 --scrim 对齐：浅色 rgba(11,14,21,.42)、深色 rgba(3,4,7,.6)
             let (scrim, a) = if dark { ((3u32, 4u32, 7u32), 0.6f32) } else { ((11u32, 14u32, 21u32), 0.42f32) };

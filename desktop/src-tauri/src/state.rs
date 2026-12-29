@@ -46,6 +46,51 @@ pub struct ClipRuntime {
     pub history: Vec<ClipItem>,
 }
 
+/// Controls one outgoing file message without restarting its upload request.
+/// Paused streams stay pending and are woken on resume; cancel aborts at the
+/// next chunk boundary and is sticky for this attempt.
+#[derive(Default)]
+pub struct SendControl {
+    paused: AtomicBool,
+    cancelled: AtomicBool,
+    waker: std::sync::Mutex<Option<std::task::Waker>>,
+}
+
+impl SendControl {
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+    pub fn set_paused(&self, paused: bool) {
+        if self.cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        self.paused.store(paused, Ordering::Release);
+        if !paused {
+            self.wake();
+        }
+    }
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.paused.store(false, Ordering::Release);
+        self.wake();
+    }
+    pub fn register_waker(&self, waker: &std::task::Waker) {
+        if let Ok(mut slot) = self.waker.lock() {
+            *slot = Some(waker.clone());
+        }
+    }
+    fn wake(&self) {
+        if let Ok(mut slot) = self.waker.lock() {
+            if let Some(waker) = slot.take() {
+                waker.wake();
+            }
+        }
+    }
+}
+
 pub struct AppState {
     pub app: AppHandle,
     pub data_dir: PathBuf,
@@ -70,6 +115,8 @@ pub struct AppState {
     pub reservations: Mutex<HashSet<PathBuf>>,
     /// 正在上传的 (sessionId, fileId)，同一令牌不允许并发写同一临时文件
     pub uploads: Mutex<HashSet<(String, String)>>,
+    /// Running outgoing messages that can be paused/resumed or canceled.
+    pub send_controls: Mutex<HashMap<String, Arc<SendControl>>>,
     /// 每个 IP 的 PIN 失败次数与最近失败时间
     pub pin_attempts: Mutex<HashMap<String, (u32, std::time::Instant)>>,
 }
@@ -97,6 +144,7 @@ impl AppState {
             scan_stop: AtomicBool::new(false),
             reservations: Mutex::new(HashSet::new()),
             uploads: Mutex::new(HashSet::new()),
+            send_controls: Mutex::new(HashMap::new()),
             pin_attempts: Mutex::new(HashMap::new()),
         })
     }

@@ -43,6 +43,9 @@ type Props = {
   onOpenFile: (path: string) => void;
   onReveal: (path: string) => void;
   onDeleteFile: (messageId: string, fileId: string, name: string) => void;
+  pausedSends: Record<string, boolean>;
+  onPauseSend: (messageId: string, paused: boolean) => void;
+  onCancelSend: (messageId: string) => void;
   onDropFiles: (paths: string[]) => void;
   onPasteFiles: (paths: string[]) => void;
   onNotify: (text: string) => void;
@@ -85,6 +88,9 @@ function FileRow({
   onOpen,
   onReveal,
   onDelete,
+  paused,
+  onPause,
+  onCancel,
 }: {
   file: MsgFile;
   dir: string;
@@ -93,6 +99,9 @@ function FileRow({
   onOpen: (p: string) => void;
   onReveal: (p: string) => void;
   onDelete: () => void;
+  paused: boolean;
+  onPause: () => void;
+  onCancel: () => void;
 }) {
   const sending =
     file.status === "sending" ||
@@ -130,6 +139,7 @@ function FileRow({
         : `${Math.max(1, etaTotal)} 秒`
       : "";
   const failed = file.status === "failed" || state === "failed";
+  const canceled = state === "canceled" || file.status === "canceled";
   const done = file.status === "done";
   const kind = fileKind(file.name);
   const isImage = isImageName(file.name);
@@ -162,10 +172,10 @@ function FileRow({
     : "text-ink-mute hover:text-accent";
   const open = () => onOpen(file.path);
   const openContext = (e: React.MouseEvent) => {
-    if (!done || !file.path) return;
+    if (!sending && (!done || !file.path)) return;
     e.preventDefault();
     e.stopPropagation();
-    setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 188)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 116)) });
+    setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 188)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - (sending ? 92 : 116))) });
   };
   const contextMenu = menu && (
     <div
@@ -176,15 +186,28 @@ function FileRow({
       className="fixed z-[210] w-[180px] rounded-[12px] bg-surface shadow-float ring-1 ring-[color:var(--line)] p-1.5 text-[12.5px]"
       style={{ left: menu.x, top: menu.y }}
     >
-      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); open(); }}>
-        <IconFolderOpen size={14} /> 打开
-      </button>
-      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); onReveal(file.path); }}>
-        <IconFolder size={14} /> 打开所在文件夹
-      </button>
-      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onDelete(); }}>
-        <IconTrash size={14} /> 删除文件
-      </button>
+      {sending ? (
+        <>
+          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); onPause(); }}>
+            <IconBolt size={14} /> {paused ? "继续发送" : "暂停发送"}
+          </button>
+          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onCancel(); }}>
+            <IconX size={14} /> 取消发送
+          </button>
+        </>
+      ) : (
+        <>
+          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); open(); }}>
+            <IconFolderOpen size={14} /> 打开
+          </button>
+          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); onReveal(file.path); }}>
+            <IconFolder size={14} /> 打开所在文件夹
+          </button>
+          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onDelete(); }}>
+            <IconTrash size={14} /> 删除文件
+          </button>
+        </>
+      )}
     </div>
   );
 
@@ -238,11 +261,13 @@ function FileRow({
         </span>
         <span className={`num mt-0.5 block text-[11.5px] ${meta}`}>
           {humanSize(file.size)}
-          {sending &&
-            (file.transferred === 0
+          {sending && (paused
+            ? ` · 已暂停${pct > 0 ? ` · ${pct}%` : ""}`
+            : file.transferred === 0
               ? ` · ${state === "receiving" ? "等待接收…" : "准备中…"}`
               : ` · ${pct}%${speedText ? ` · ${speedText}` : ""}${etaText ? ` · 剩 ${etaText}` : ""}`)}
           {done && " · 已完成"}
+          {canceled && " · 已取消"}
           {failed && <span className="text-danger"> · 失败</span>}
         </span>
         {sending && (
@@ -297,6 +322,9 @@ function Bubble({
   onOpenFile,
   onReveal,
   onDeleteFile,
+  paused = false,
+  onPause,
+  onCancel,
   onRetry,
 }: {
   msg: Message;
@@ -304,6 +332,9 @@ function Bubble({
   onOpenFile: (p: string) => void;
   onReveal: (p: string) => void;
   onDeleteFile: (messageId: string, fileId: string, name: string) => void;
+  paused?: boolean;
+  onPause?: () => void;
+  onCancel?: () => void;
   onRetry: (messageId: string) => void;
 }) {
   if (msg.kind === "system") {
@@ -317,6 +348,7 @@ function Bubble({
   }
   const out = msg.dir === "out";
   const failed = msg.state === "failed";
+  const canceled = msg.state === "canceled";
   return (
     <div className={`msg-enter flex ${out ? "justify-end" : "justify-start"} mb-3`}>
       <div className={`group/bubble max-w-[76%] ${out ? "items-end" : "items-start"} flex flex-col`}>
@@ -342,6 +374,9 @@ function Bubble({
                 onOpen={onOpenFile}
                 onReveal={onReveal}
                 onDelete={() => onDeleteFile(msg.id, f.id, f.name)}
+                paused={paused}
+                onPause={() => onPause?.()}
+                onCancel={() => onCancel?.()}
               />
             ))}
         </div>
@@ -354,6 +389,9 @@ function Bubble({
             >
               {out ? "发送失败" : "接收失败"}
             </span>
+          )}
+          {canceled && (
+            <span className="text-[11px] text-ink-mute">{out ? "已取消发送" : "已取消"}</span>
           )}
           {failed && out && (msg.kind === "file" || msg.files.length > 0) && (
             <button
@@ -471,6 +509,9 @@ export default function Chat({
   onOpenFile,
   onReveal,
   onDeleteFile,
+  pausedSends,
+  onPauseSend,
+  onCancelSend,
   onPasteFiles,
   onNotify,
   onConnect,
@@ -492,6 +533,10 @@ export default function Chat({
   const lastState = messages[messages.length - 1]?.state;
   const activeTransfer = messages.some(
     (m) => m.kind === "file" && (m.state === "sending" || m.state === "receiving") &&
+      m.files.some((f) => f.status !== "done" && f.status !== "failed")
+  );
+  const activePaused = messages.some(
+    (m) => m.kind === "file" && m.state === "sending" && !!pausedSends[m.id] &&
       m.files.some((f) => f.status !== "done" && f.status !== "failed")
   );
   let activeSpeed = 0;
@@ -642,7 +687,7 @@ export default function Chat({
               className="num flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-accent-soft text-accent text-[11.5px] font-medium whitespace-nowrap"
             >
               <IconBolt size={13} />
-              {activeSpeed > 1 ? `${humanSize(activeSpeed)}/s` : "测速中…"}
+              {activePaused ? "已暂停" : activeSpeed > 1 ? `${humanSize(activeSpeed)}/s` : "测速中…"}
             </span>
           )}
           <span className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-raised shadow-hair text-[11.5px] text-ink-mute whitespace-nowrap">
@@ -718,6 +763,9 @@ export default function Chat({
               onOpenFile={onOpenFile}
               onReveal={onReveal}
               onDeleteFile={onDeleteFile}
+              paused={!!pausedSends[m.id]}
+              onPause={() => onPauseSend(m.id, !pausedSends[m.id])}
+              onCancel={() => onCancelSend(m.id)}
               onRetry={onRetry}
             />
           ))}

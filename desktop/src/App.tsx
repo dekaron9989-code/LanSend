@@ -33,6 +33,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
+  const [pausedSends, setPausedSends] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [toast, setToast] = useState<ToastState>(null);
@@ -152,15 +153,26 @@ export default function App() {
     document.documentElement.dataset.skin = skin;
     localStorage.setItem("linsend-theme", theme);
     localStorage.setItem("linsend-skin", skin);
+    const css = getComputedStyle(document.documentElement);
+    const caption = css.getPropertyValue("--canvas").trim();
+    const foreground = css.getPropertyValue("--ink").trim();
     // 原生标题栏跟着主题走，避免顶部一条蓝框和主体脱节
-    api.setTitlebar(effectiveTheme, anyOverlay).catch(() => {});
+    api.setTitlebar(effectiveTheme, caption, foreground, anyOverlay).catch(() => {});
   }, [theme, skin, effectiveDark, effectiveTheme]);
 
   /* 弹窗打开时：
      1) 标题栏一起压暗，混进遮罩里（否则遮罩盖不住原生标题栏，顶部会留一条亮带）；
      2) 再刷一次属性，避免 DWM 把它画成「非激活」色。 */
   useEffect(() => {
-    const t = window.setTimeout(() => api.setTitlebar(effectiveTheme, anyOverlay).catch(() => {}), 40);
+    const t = window.setTimeout(() => {
+      const css = getComputedStyle(document.documentElement);
+      api.setTitlebar(
+        effectiveTheme,
+        css.getPropertyValue("--canvas").trim(),
+        css.getPropertyValue("--ink").trim(),
+        anyOverlay
+      ).catch(() => {});
+    }, 40);
     return () => window.clearTimeout(t);
   }, [
     showConnect,
@@ -582,6 +594,28 @@ export default function App() {
     }
   }, [notify]);
 
+  const pauseSend = useCallback(async (messageId: string, paused: boolean) => {
+    try {
+      const next = await api.pauseSend(messageId, paused);
+      setPausedSends((prev) => ({ ...prev, [messageId]: next }));
+    } catch (e) {
+      notify(`暂停操作失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
+  const cancelSend = useCallback(async (messageId: string) => {
+    try {
+      await api.cancelSend(messageId);
+      setPausedSends((prev) => {
+        const next = { ...prev };
+        delete next[messageId];
+        return next;
+      });
+    } catch (e) {
+      notify(`取消失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-[var(--canvas)] text-ink select-none">
       <Sidebar
@@ -621,6 +655,9 @@ export default function App() {
           if (!window.confirm(`确定从磁盘永久删除“${name}”吗？此操作不可撤销。`)) return;
           void deleteTransferFile(selected, messageId, fileId, true);
         }}
+        pausedSends={pausedSends}
+        onPauseSend={(messageId, paused) => { void pauseSend(messageId, paused); }}
+        onCancelSend={(messageId) => { void cancelSend(messageId); }}
         onDropFiles={sendFilesInternal}
         onPasteFiles={sendFilesInternal}
         onNotify={(t) => notify(t, "info")}

@@ -40,6 +40,8 @@ export const api = {
       pin: pin ?? null,
       existingMessageId: existingMessageId ?? null,
     }),
+  pauseSend: (messageId: string, paused: boolean) => call<boolean>("cmd_pause_send", { messageId, paused }),
+  cancelSend: (messageId: string) => call<void>("cmd_cancel_send", { messageId }),
   answer: (requestId: string, accept: boolean) => call<void>("cmd_answer_request", { requestId, accept }),
   connect: (input: string) => call<Device>("cmd_connect", { input }),
   setAlias: (alias: string) => call<SelfView>("cmd_set_alias", { alias }),
@@ -66,8 +68,8 @@ export const api = {
   refresh: () => call<void>("cmd_refresh"),
   clipHistory: () => call<ClipItem[]>("cmd_clip_history"),
   resetDefaults: () => call<SelfView>("cmd_reset_defaults"),
-  setTitlebar: (theme: "light" | "dark", overlay = false) =>
-    call<void>("cmd_set_titlebar", { theme, overlay }),
+  setTitlebar: (theme: "light" | "dark", caption: string, foreground: string, overlay = false) =>
+    call<void>("cmd_set_titlebar", { theme, caption, foreground, overlay }),
   /** 读取资源管理器里 Ctrl+C 复制的文件路径；没有文件时返回空数组 */
   clipboardFiles: () => call<string[]>("cmd_clipboard_files"),
   /** 重发一条失败的文件消息（只重发没成功的文件） */
