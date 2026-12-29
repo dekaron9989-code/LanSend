@@ -7,6 +7,7 @@ import { MenuItem, PopMenu } from "./Overlay";
 import DeviceMark, { brandOf } from "./DeviceMark";
 import {
   IconArchive,
+  IconBolt,
   IconCopy,
   IconFile,
   IconFolder,
@@ -41,6 +42,7 @@ type Props = {
   onCopy: (text: string) => void;
   onOpenFile: (path: string) => void;
   onReveal: (path: string) => void;
+  onDeleteFile: (messageId: string, fileId: string, name: string) => void;
   onDropFiles: (paths: string[]) => void;
   onPasteFiles: (paths: string[]) => void;
   onNotify: (text: string) => void;
@@ -82,6 +84,7 @@ function FileRow({
   out,
   onOpen,
   onReveal,
+  onDelete,
 }: {
   file: MsgFile;
   dir: string;
@@ -89,6 +92,7 @@ function FileRow({
   out: boolean;
   onOpen: (p: string) => void;
   onReveal: (p: string) => void;
+  onDelete: () => void;
 }) {
   const sending =
     file.status === "sending" ||
@@ -130,6 +134,20 @@ function FileRow({
   const kind = fileKind(file.name);
   const isImage = isImageName(file.name);
   const [broken, setBroken] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
   useEffect(() => {
     setBroken(false);
   }, [file.status, file.path]);
@@ -143,6 +161,32 @@ function FileRow({
     ? "text-[color:var(--accent-fg)] opacity-60 hover:opacity-100"
     : "text-ink-mute hover:text-accent";
   const open = () => onOpen(file.path);
+  const openContext = (e: React.MouseEvent) => {
+    if (!done || !file.path) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 188)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - 116)) });
+  };
+  const contextMenu = menu && (
+    <div
+      role="menu"
+      aria-label={`${file.name} 文件操作`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed z-[210] w-[180px] rounded-[12px] bg-surface shadow-float ring-1 ring-[color:var(--line)] p-1.5 text-[12.5px]"
+      style={{ left: menu.x, top: menu.y }}
+    >
+      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); open(); }}>
+        <IconFolderOpen size={14} /> 打开
+      </button>
+      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); onReveal(file.path); }}>
+        <IconFolder size={14} /> 打开所在文件夹
+      </button>
+      <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onDelete(); }}>
+        <IconTrash size={14} /> 删除文件
+      </button>
+    </div>
+  );
 
   // 图片：直接铺一张缩略图，单击/双击都能打开；缩略图加载失败时退回普通文件行
   if (isImage && !broken && file.status === "done") {
@@ -151,6 +195,7 @@ function FileRow({
         <button
           type="button"
           onClick={open}
+          onContextMenu={openContext}
           title="点击打开原图"
           className="block rounded-[12px] overflow-hidden bg-black/10 max-w-[300px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
@@ -170,6 +215,7 @@ function FileRow({
           {done && <span className={`text-[11px] ${meta}`}>· 已完成</span>}
           {failed && <span className="text-[11px] text-danger">· 失败</span>}
         </div>
+        {contextMenu}
       </div>
     );
   }
@@ -177,6 +223,7 @@ function FileRow({
   return (
     <div
       className="flex items-center gap-2.5 py-0.5 w-fit min-w-[236px] max-w-[344px]"
+      onContextMenu={openContext}
       onDoubleClick={(e) => {
         if (done && !(e.target as Element).closest("button")) open();
       }}
@@ -239,6 +286,7 @@ function FileRow({
           </Button>
         </Tooltip>
       </span>
+      {contextMenu}
     </div>
   );
 }
@@ -248,12 +296,14 @@ function Bubble({
   onCopy,
   onOpenFile,
   onReveal,
+  onDeleteFile,
   onRetry,
 }: {
   msg: Message;
   onCopy: (t: string) => void;
   onOpenFile: (p: string) => void;
   onReveal: (p: string) => void;
+  onDeleteFile: (messageId: string, fileId: string, name: string) => void;
   onRetry: (messageId: string) => void;
 }) {
   if (msg.kind === "system") {
@@ -291,6 +341,7 @@ function Bubble({
                 out={out}
                 onOpen={onOpenFile}
                 onReveal={onReveal}
+                onDelete={() => onDeleteFile(msg.id, f.id, f.name)}
               />
             ))}
         </div>
@@ -419,6 +470,7 @@ export default function Chat({
   onCopy,
   onOpenFile,
   onReveal,
+  onDeleteFile,
   onPasteFiles,
   onNotify,
   onConnect,
@@ -430,6 +482,7 @@ export default function Chat({
   const [menu, setMenu] = useState<"more" | "clip" | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const activeSample = useRef({ bytes: 0, at: 0, speed: 0 });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
   const draftKey = device?.id ?? "";
@@ -437,6 +490,34 @@ export default function Chat({
   const text = drafts[draftKey] ?? "";
   const setText = (v: string) => setDrafts((d) => ({ ...d, [draftKey]: v }));
   const lastState = messages[messages.length - 1]?.state;
+  const activeTransfer = messages.some(
+    (m) => m.kind === "file" && (m.state === "sending" || m.state === "receiving") &&
+      m.files.some((f) => f.status !== "done" && f.status !== "failed")
+  );
+  let activeSpeed = 0;
+  if (activeTransfer) {
+    const now = Date.now();
+    const bytes = messages.reduce(
+      (sum, m) => sum + (m.kind === "file" ? m.files.reduce((n, f) => n + (f.status === "done" ? f.size : Math.min(f.transferred, f.size)), 0) : 0),
+      0
+    );
+    const s = activeSample.current;
+    if (s.at === 0) {
+      s.bytes = bytes;
+      s.at = now;
+    } else if (bytes !== s.bytes) {
+      const dt = (now - s.at) / 1000;
+      if (dt >= 0.25) {
+        const instant = Math.max(0, bytes - s.bytes) / dt;
+        s.speed = s.speed > 0 ? s.speed * 0.55 + instant * 0.45 : instant;
+        s.bytes = bytes;
+        s.at = now;
+      }
+    }
+    activeSpeed = s.speed;
+  } else if (activeSample.current.at !== 0) {
+    activeSample.current = { bytes: 0, at: 0, speed: 0 };
+  }
 
   useEffect(() => {
     stickToBottomRef.current = true;
@@ -554,6 +635,16 @@ export default function Chat({
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
+          {activeTransfer && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="num flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-accent-soft text-accent text-[11.5px] font-medium whitespace-nowrap"
+            >
+              <IconBolt size={13} />
+              {activeSpeed > 1 ? `${humanSize(activeSpeed)}/s` : "测速中…"}
+            </span>
+          )}
           <span className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-raised shadow-hair text-[11.5px] text-ink-mute whitespace-nowrap">
             <IconPaperclip size={13} />
             复制文件后 Ctrl+V 直接发
@@ -626,6 +717,7 @@ export default function Chat({
               onCopy={onCopy}
               onOpenFile={onOpenFile}
               onReveal={onReveal}
+              onDeleteFile={onDeleteFile}
               onRetry={onRetry}
             />
           ))}

@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.3**：`LanSend_1.7.3_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3) 的 Assets 中）
-- **安卓 1.10.6**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3)）
+- **Windows 1.7.4**：`LanSend_1.7.4_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4) 的 Assets 中）
+- **安卓 1.10.6**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4)）
   - `LanShare-1.10.6-arm64-v8a.apk` — 47.4 MB，绝大多数手机
   - `LanShare-1.10.6-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
   - `LanShare-1.10.6-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.3 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.3) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.6。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.4 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.4) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.6。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,16 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.3 / 安卓端 1.10.0）
+## 当前版本（桌面端 1.7.4 / 安卓端 1.10.6）
+
+### 桌面端 1.7.4 · 托盘常驻、文件右键与主题
+
+- 点窗口关闭仅最小化到托盘，后台继续监听；退出请用托盘菜单“退出”。
+- 离线设备右键支持清空聊天记录、删除设备；删除设备同时移除其聊天与信任记录。
+- 会话内已完成文件右键支持打开、打开所在文件夹、删除文件；删除文件经确认后从磁盘移除并更新记录。
+- 传输时聊天头部显示实时合计速度，文件行继续显示逐文件进度、速度与剩余时间。
+- 传输历史可按条移除记录（不删磁盘文件），也可一键清空已完成文件历史；文字聊天和进行中/失败任务保留。
+- 设置页加入 13 套与安卓对应的主题配色并持久化，标题栏随固定明暗主题同步。
 
 ### 安卓 1.10.6 · 跨连接断点续传
 

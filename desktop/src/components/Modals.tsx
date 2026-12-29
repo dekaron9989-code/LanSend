@@ -30,10 +30,12 @@ import {
   IconSearch,
   IconShield,
   IconStar,
+  IconTrash,
   IconUpload,
   IconX,
 } from "../Icons";
 import { Sheet, SheetBody, SheetFoot, SheetHead, Toggle } from "./Overlay";
+import { SKINS, type SkinId } from "../themes";
 
 const fieldWrap =
   "bg-raised shadow-hair rounded-[12px] data-[hover=true]:bg-raised group-data-[focus=true]:bg-raised group-data-[focus=true]:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-soft)]";
@@ -916,6 +918,8 @@ export function SettingsModal({
   me,
   settings,
   theme,
+  skin,
+  onSelectSkin,
   onSaveAlias,
   onPickDir,
   onToggleAutoAccept,
@@ -934,6 +938,8 @@ export function SettingsModal({
   me: SelfView | null;
   settings: Settings | null;
   theme: "light" | "dark";
+  skin: SkinId;
+  onSelectSkin: (skin: SkinId) => void;
   onSaveAlias: (alias: string) => Promise<void>;
   onPickDir: () => Promise<void>;
   onToggleAutoAccept: (v: boolean) => void;
@@ -1324,6 +1330,42 @@ export function SettingsModal({
             </div>
             <Toggle checked={theme === "dark"} />
           </button>
+          <div className="px-3.5 py-3 border-t border-line">
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="text-[13px] text-ink">主题配色 · 安卓同款</div>
+              <div className="text-[11px] text-ink-mute">当前：{SKINS.find((item) => item.id === skin)?.label}</div>
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="主题配色">
+              {SKINS.map((item) => {
+                const active = item.id === skin;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={`${item.label} · ${item.desc}`}
+                    onClick={() => onSelectSkin(item.id)}
+                    className={[
+                      "h-10 px-2 rounded-[10px] flex items-center gap-2 text-left text-[12px] transition-colors",
+                      active
+                        ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
+                        : "bg-surface text-ink-soft ring-1 ring-[color:var(--line)] hover:bg-accent-soft/40",
+                    ].join(" ")}
+                  >
+                    <span
+                      className="h-4 w-4 rounded-full shrink-0 shadow-hair"
+                      style={{ background: `linear-gradient(135deg, ${item.swatch[0]}, ${item.swatch[1]})` }}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 text-[11px] leading-relaxed text-ink-mute">
+              共 {SKINS.length} 套配色；极光、霓虹、像素、全息等固定明暗的主题会自动同步标题栏。
+            </div>
+          </div>
         </div>
 
         <div className="mt-4 rounded-[14px] bg-raised shadow-hair px-3.5 py-3">
@@ -1451,6 +1493,9 @@ export function SettingsModal({
 
 type HistoryRow = {
   id: string;
+  deviceId: string;
+  messageId: string;
+  fileId: string;
   name: string;
   size: number;
   path: string;
@@ -1467,6 +1512,8 @@ export function HistoryModal({
   devices,
   onOpenFile,
   onReveal,
+  onDelete,
+  onClear,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -1474,6 +1521,8 @@ export function HistoryModal({
   devices: Device[];
   onOpenFile: (p: string) => void;
   onReveal: (p: string) => void;
+  onDelete: (deviceId: string, messageId: string, fileId: string) => void;
+  onClear: () => void;
 }) {
   const [filter, setFilter] = useState<"all" | "in" | "out">("all");
 
@@ -1487,6 +1536,9 @@ export function HistoryModal({
           if (f.status !== "done") continue;
           out.push({
             id: `${m.id}-${f.id}`,
+            deviceId,
+            messageId: m.id,
+            fileId: f.id,
             name: f.name,
             size: f.size,
             path: f.path,
@@ -1534,7 +1586,16 @@ export function HistoryModal({
               {label}
             </button>
           ))}
-          <span className="ml-auto text-[11px] text-ink-mute">只保留最近 400 条消息</span>
+          <Button
+            size="sm"
+            variant="flat"
+            isDisabled={rows.length === 0}
+            className="ml-auto h-7 min-w-0 px-2.5 bg-transparent text-[11.5px] text-danger data-[disabled=true]:opacity-40"
+            startContent={<IconTrash size={12} />}
+            onPress={onClear}
+          >
+            清空历史
+          </Button>
         </div>
 
         <div className="mt-3 rounded-[14px] bg-raised shadow-hair divide-y divide-line max-h-[320px] overflow-y-auto">
@@ -1582,6 +1643,18 @@ export function HistoryModal({
                     onPress={() => onReveal(r.path)}
                   >
                     <IconFolder size={14} />
+                  </Button>
+                </Tooltip>
+                <Tooltip content="删除这条历史记录（不删除磁盘文件）">
+                  <Button
+                    isIconOnly
+                    size="sm"
+                    variant="light"
+                    aria-label={`删除 ${r.name} 的历史记录`}
+                    className="w-7 h-7 min-w-0 text-ink-mute hover:text-danger"
+                    onPress={() => onDelete(r.deviceId, r.messageId, r.fileId)}
+                  >
+                    <IconTrash size={14} />
                   </Button>
                 </Tooltip>
               </span>

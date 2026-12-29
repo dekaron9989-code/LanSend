@@ -123,15 +123,13 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window must always terminate the app. Hiding to the tray
-            // made the close button appear to do nothing (or merely leave a tray
-            // process behind). Hide immediately for visual feedback, then flush
-            // state off the UI thread and exit with a hard watchdog fallback.
+            // The title-bar close button minimizes to the tray. Files keep
+            // listening for incoming transfers; the explicit tray "quit"
+            // action remains the only path that exits the process.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
-                debug_log("window close requested");
-                request_exit(window.app_handle());
+                debug_log("window close requested -> minimized to tray");
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -149,6 +147,8 @@ fn main() {
             cmd_copy_text,
             cmd_clear_chat,
             cmd_remove_device,
+            cmd_delete_transfer_file,
+            cmd_clear_transfer_history,
             cmd_open_path,
             cmd_reveal_path,
             cmd_refresh,
@@ -1316,6 +1316,73 @@ async fn cmd_remove_device(state: State<'_, Arc<AppState>>, device_id: String) -
     state.emit_devices().await;
     state.save_devices_now().await;
     Ok(())
+}
+
+/// Removes one completed file history item. `delete_from_disk` is true for
+/// the in-conversation "delete file" action and false for history-row removal.
+#[tauri::command]
+async fn cmd_delete_transfer_file(
+    state: State<'_, Arc<AppState>>,
+    device_id: String,
+    message_id: String,
+    file_id: String,
+    delete_from_disk: bool,
+) -> Result<HashMap<String, Vec<Message>>, String> {
+    if delete_from_disk {
+        let path = {
+            let all = state.messages.read().await;
+            all.get(&device_id)
+                .and_then(|list| list.iter().find(|m| m.id == message_id))
+                .and_then(|m| m.files.iter().find(|f| f.id == file_id && f.status == "done"))
+                .map(|f| f.path.clone())
+                .filter(|p| !p.is_empty())
+        };
+        if let Some(path) = path {
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("删除文件失败：{e}")),
+            }
+        }
+    }
+    let snapshot = {
+        let mut all = state.messages.write().await;
+        if let Some(list) = all.get_mut(&device_id) {
+            let mut remove_message = false;
+            if let Some(msg) = list.iter_mut().find(|m| m.id == message_id) {
+                msg.files.retain(|f| f.id != file_id);
+                remove_message = msg.kind == "file" && msg.files.is_empty();
+            }
+            if remove_message {
+                list.retain(|m| m.id != message_id);
+            }
+        }
+        all.clone()
+    };
+    state.save_history_now().await;
+    Ok(snapshot)
+}
+
+/// Clears completed file history while leaving text chat and active/failed
+/// transfers untouched. Partial files are managed separately by the receiver.
+#[tauri::command]
+async fn cmd_clear_transfer_history(
+    state: State<'_, Arc<AppState>>,
+) -> Result<HashMap<String, Vec<Message>>, String> {
+    let snapshot = {
+        let mut all = state.messages.write().await;
+        for list in all.values_mut() {
+            for msg in list.iter_mut() {
+                if msg.kind == "file" {
+                    msg.files.retain(|f| f.status != "done");
+                }
+            }
+            list.retain(|m| m.kind != "file" || !m.files.is_empty());
+        }
+        all.clone()
+    };
+    state.save_history_now().await;
+    Ok(snapshot)
 }
 
 #[tauri::command]

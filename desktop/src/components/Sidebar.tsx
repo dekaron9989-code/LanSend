@@ -1,4 +1,5 @@
 import { Button, ScrollShadow, Tooltip } from "@heroui/react";
+import { useEffect, useState } from "react";
 import type { Device, Message, SelfView } from "../types";
 import { humanSize, timeLabel } from "../bridge";
 import DeviceMark, { brandOf } from "./DeviceMark";
@@ -11,6 +12,7 @@ import {
   IconSearch,
   IconSettings,
   IconSun,
+  IconTrash,
   IconWifi,
 } from "../Icons";
 
@@ -28,6 +30,8 @@ type Props = {
   onSettings: () => void;
   onRefresh: () => void;
   onToggleTheme: () => void;
+  onClearChat: (deviceId: string) => void;
+  onRemoveDevice: (deviceId: string) => void;
 };
 
 function preview(msg?: Message): string {
@@ -62,17 +66,24 @@ function DeviceRow({
   active,
   last,
   onPress,
+  onContextMenu,
 }: {
   device: Device;
   active: boolean;
   last?: Message;
   onPress: () => void;
+  onContextMenu: (x: number, y: number) => void;
 }) {
   const isMobile = device.deviceType === "mobile";
   const brand = isMobile ? brandOf(device) : null;
   return (
     <button
       onClick={onPress}
+      onContextMenu={(e) => {
+        if (device.online) return;
+        e.preventDefault();
+        onContextMenu(e.clientX, e.clientY);
+      }}
       className={[
         "group relative w-full flex items-center gap-2.5 pl-3 pr-2.5 py-2 rounded-[13px] text-left lift",
         active
@@ -143,11 +154,30 @@ export default function Sidebar({
   onSettings,
   onRefresh,
   onToggleTheme,
+  onClearChat,
+  onRemoveDevice,
 }: Props) {
+  const [menu, setMenu] = useState<{ device: Device; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", key);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [menu]);
   const onlineList = devices.filter((d) => d.online);
   const offlineList = devices.filter((d) => !d.online);
   const onlineCount = onlineList.length;
   return (
+    <>
     <aside className="side-panel w-[288px] shrink-0 h-full flex flex-col">
       {/* 本机 */}
       <div className="px-4 pt-4 pb-3 flex items-center gap-2.5">
@@ -250,6 +280,7 @@ export default function Sidebar({
                 active={selected === d.id}
                 last={messages[d.id]?.filter((m) => m.kind !== "system").at(-1)}
                 onPress={() => onSelect(d.id)}
+                onContextMenu={(x, y) => setMenu({ device: d, x, y })}
               />
             ))}
             {offlineList.length > 0 && (
@@ -266,6 +297,7 @@ export default function Sidebar({
                     active={selected === d.id}
                     last={messages[d.id]?.filter((m) => m.kind !== "system").at(-1)}
                     onPress={() => onSelect(d.id)}
+                    onContextMenu={(x, y) => setMenu({ device: d, x, y })}
                   />
                 ))}
               </>
@@ -310,5 +342,33 @@ export default function Sidebar({
         </Tooltip>
       </div>
     </aside>
+    {menu && (
+      <div
+        role="menu"
+        aria-label={`${menu.device.alias} 的设备操作`}
+        data-device-menu
+        onPointerDown={(e) => e.stopPropagation()}
+        className="fixed z-[200] w-[188px] rounded-[13px] bg-surface shadow-float ring-1 ring-[color:var(--line)] p-1.5 text-[12.5px]"
+        style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 196)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 100)) }}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          className="w-full h-8 px-2.5 rounded-[9px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink"
+          onClick={() => { const id = menu.device.id; setMenu(null); onClearChat(id); }}
+        >
+          <IconTrash size={14} /> 清空聊天记录
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="w-full h-8 px-2.5 rounded-[9px] flex items-center gap-2 text-left text-danger hover:bg-danger/10"
+          onClick={() => { const id = menu.device.id; setMenu(null); onRemoveDevice(id); }}
+        >
+          <IconTrash size={14} /> 删除设备
+        </button>
+      </div>
+    )}
+    </>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from "./components/Modals";
 import { api, events } from "./bridge";
 import type { Device, IncomingRequest, Message, SelfView, Settings } from "./types";
+import { skinInfo, type SkinId } from "./themes";
 
 type ToastState = { id: number; text: string; type: "ok" | "err" | "info" } | null;
 
@@ -53,6 +54,16 @@ export default function App() {
   const [theme, setTheme] = useState<"light" | "dark">(
     (localStorage.getItem("linsend-theme") as "light" | "dark") || "light"
   );
+  const [skin, setSkin] = useState<SkinId>(() => skinInfo(localStorage.getItem("linsend-skin") || "").id);
+  const skinMeta = skinInfo(skin);
+  const effectiveDark = skinMeta.dark ?? theme === "dark";
+  const effectiveTheme = effectiveDark ? "dark" : "light";
+  const toggleTheme = useCallback(() => {
+    // Fixed-light/dark skins mirror Android; toggling the base mode returns
+    // to the default skin so the click always has a visible effect.
+    if (skinMeta.dark !== null) setSkin("violet");
+    setTheme((t) => (t === "dark" ? "light" : "dark"));
+  }, [skinMeta.dark]);
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
@@ -136,18 +147,20 @@ export default function App() {
   );
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.classList.toggle("light", theme !== "dark");
+    document.documentElement.classList.toggle("dark", effectiveDark);
+    document.documentElement.classList.toggle("light", !effectiveDark);
+    document.documentElement.dataset.skin = skin;
     localStorage.setItem("linsend-theme", theme);
+    localStorage.setItem("linsend-skin", skin);
     // 原生标题栏跟着主题走，避免顶部一条蓝框和主体脱节
-    api.setTitlebar(theme, anyOverlay).catch(() => {});
-  }, [theme]);
+    api.setTitlebar(effectiveTheme, anyOverlay).catch(() => {});
+  }, [theme, skin, effectiveDark, effectiveTheme]);
 
   /* 弹窗打开时：
      1) 标题栏一起压暗，混进遮罩里（否则遮罩盖不住原生标题栏，顶部会留一条亮带）；
      2) 再刷一次属性，避免 DWM 把它画成「非激活」色。 */
   useEffect(() => {
-    const t = window.setTimeout(() => api.setTitlebar(theme, anyOverlay).catch(() => {}), 40);
+    const t = window.setTimeout(() => api.setTitlebar(effectiveTheme, anyOverlay).catch(() => {}), 40);
     return () => window.clearTimeout(t);
   }, [
     showConnect,
@@ -157,6 +170,7 @@ export default function App() {
     showHistory,
     incoming,
     theme,
+    effectiveTheme,
     anyOverlay,
   ]);
 
@@ -518,6 +532,56 @@ export default function App() {
     notify(`新连接码：${view.code}`, "ok");
   }, [notify]);
 
+  const clearChatFor = useCallback(async (deviceId: string) => {
+    try {
+      await api.clearChat(deviceId);
+      setMessages((prev) => ({ ...prev, [deviceId]: [] }));
+      notify("聊天记录已清空", "ok");
+    } catch (e) {
+      notify(`清空失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
+  const removeDeviceById = useCallback(async (deviceId: string) => {
+    try {
+      await api.removeDevice(deviceId);
+      setMessages((prev) => {
+        const next = { ...prev };
+        delete next[deviceId];
+        return next;
+      });
+      setSelected((cur) => (cur === deviceId ? null : cur));
+      notify("设备已删除", "ok");
+    } catch (e) {
+      notify(`删除失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
+  const deleteTransferFile = useCallback(async (
+    deviceId: string,
+    messageId: string,
+    fileId: string,
+    deleteFromDisk: boolean
+  ) => {
+    try {
+      const snapshot = await api.deleteTransferFile(deviceId, messageId, fileId, deleteFromDisk);
+      setMessages(snapshot);
+      notify(deleteFromDisk ? "文件已删除" : "历史记录已删除", "ok");
+    } catch (e) {
+      notify(`删除失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
+  const clearTransferHistory = useCallback(async () => {
+    try {
+      const snapshot = await api.clearTransferHistory();
+      setMessages(snapshot);
+      notify("传输历史已清空，文字聊天仍保留", "ok");
+    } catch (e) {
+      notify(`清空失败：${String(e)}`, "err");
+    }
+  }, [notify]);
+
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-[var(--canvas)] text-ink select-none">
       <Sidebar
@@ -525,7 +589,7 @@ export default function App() {
         devices={devices}
         selected={selected}
         messages={messages}
-        theme={theme}
+        theme={effectiveTheme}
         onSelect={setSelected}
         onConnect={() => setShowConnect(true)}
         onQR={() => setShowQR(true)}
@@ -533,7 +597,9 @@ export default function App() {
         onHistory={() => setShowHistory(true)}
         onSettings={() => setShowSettings(true)}
         onRefresh={refresh}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
+        onClearChat={(id) => { void clearChatFor(id); }}
+        onRemoveDevice={(id) => { void removeDeviceById(id); }}
       />
 
       <Chat
@@ -545,35 +611,16 @@ export default function App() {
         onPickFiles={pickFiles}
         onPickFolder={pickFolder}
         onOpenReceiveDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
-        onClearChat={async () => {
-          if (!selected) return;
-          try {
-            await api.clearChat(selected);
-            setMessages((prev) => ({ ...prev, [selected]: [] }));
-            notify("聊天记录已清空", "ok");
-          } catch (e) {
-            notify(`清空失败：${String(e)}`, "err");
-          }
-        }}
-        onRemoveDevice={async () => {
-          if (!selected) return;
-          const id = selected;
-          try {
-            await api.removeDevice(id);
-            setMessages((prev) => {
-              const next = { ...prev };
-              delete next[id];
-              return next;
-            });
-            setSelected(null);
-            notify("设备已移除", "ok");
-          } catch (e) {
-            notify(`移除失败：${String(e)}`, "err");
-          }
-        }}
+        onClearChat={() => { if (selected) void clearChatFor(selected); }}
+        onRemoveDevice={() => { if (selected) void removeDeviceById(selected); }}
         onCopy={copy}
         onOpenFile={(p) => api.openPath(p).catch((e: Error) => notify(e.message || "无法打开文件", "err"))}
         onReveal={(p) => api.revealPath(p).catch((e: Error) => notify(e.message || "无法定位文件", "err"))}
+        onDeleteFile={(messageId, fileId, name) => {
+          if (!selected) return;
+          if (!window.confirm(`确定从磁盘永久删除“${name}”吗？此操作不可撤销。`)) return;
+          void deleteTransferFile(selected, messageId, fileId, true);
+        }}
         onDropFiles={sendFilesInternal}
         onPasteFiles={sendFilesInternal}
         onNotify={(t) => notify(t, "info")}
@@ -608,6 +655,8 @@ export default function App() {
         devices={devices}
         onOpenFile={(p) => api.openPath(p).catch((e: Error) => notify(e.message || "无法打开文件", "err"))}
         onReveal={(p) => api.revealPath(p).catch((e: Error) => notify(e.message || "无法定位文件", "err"))}
+        onDelete={(deviceId, messageId, fileId) => { void deleteTransferFile(deviceId, messageId, fileId, false); }}
+        onClear={clearTransferHistory}
       />
       <QRModal isOpen={showQR} onClose={() => setShowQR(false)} me={me} onConnect={connect} />
       <SettingsModal
@@ -615,13 +664,15 @@ export default function App() {
         onClose={() => setShowSettings(false)}
         me={me}
         settings={settings}
-        theme={theme}
+        theme={effectiveTheme}
+        skin={skin}
+        onSelectSkin={(id) => setSkin(skinInfo(id).id)}
         onSaveAlias={saveAlias}
         onPickDir={pickDownloadDir}
         onToggleAutoAccept={toggleAutoAccept}
         onSetAutoAcceptMode={setAutoAcceptMode}
         onSetPin={savePin}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
         onOpenDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
         onToggleAlwaysOnTop={toggleAlwaysOnTop}
         onToggleAutostart={toggleAutostart}

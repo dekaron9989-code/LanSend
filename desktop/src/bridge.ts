@@ -53,6 +53,14 @@ export const api = {
   copyText: (text: string) => call<void>("cmd_copy_text", { text }),
   clearChat: (deviceId: string) => call<void>("cmd_clear_chat", { deviceId }),
   removeDevice: (deviceId: string) => call<void>("cmd_remove_device", { deviceId }),
+  deleteTransferFile: (deviceId: string, messageId: string, fileId: string, deleteFromDisk: boolean) =>
+    call<Record<string, Message[]>>("cmd_delete_transfer_file", {
+      deviceId,
+      messageId,
+      fileId,
+      deleteFromDisk,
+    }),
+  clearTransferHistory: () => call<Record<string, Message[]>>("cmd_clear_transfer_history"),
   openPath: (path: string) => call<void>("cmd_open_path", { path }),
   revealPath: (path: string) => call<void>("cmd_reveal_path", { path }),
   refresh: () => call<void>("cmd_refresh"),
