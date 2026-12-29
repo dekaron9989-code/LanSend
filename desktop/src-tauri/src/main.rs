@@ -171,6 +171,7 @@ fn main() {
             cmd_clip_history,
             cmd_reset_defaults,
             cmd_set_titlebar,
+            cmd_window_action,
             cmd_clipboard_files,
             cmd_retry_send,
             cmd_scan,
@@ -1977,6 +1978,35 @@ fn cmd_set_titlebar(
     }
     let _ = (&window, &theme, &caption, &foreground, overlay);
     Ok(())
+}
+
+/// Custom themed titlebar controls. Keeping these as explicit commands means
+/// the frameless window needs no broad JavaScript window permissions.
+#[tauri::command]
+fn cmd_window_action(window: tauri::Window, action: String) -> Result<bool, String> {
+    match action.as_str() {
+        "minimize" => {
+            window.minimize().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        "maximize" => {
+            let maximized = window.is_maximized().map_err(|e| e.to_string())?;
+            if maximized {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            } else {
+                window.maximize().map_err(|e| e.to_string())?;
+            }
+            Ok(!maximized)
+        }
+        "state" => window.is_maximized().map_err(|e| e.to_string()),
+        // This intentionally uses Window::close so CloseRequested runs the
+        // same deferred hide-to-tray path as the native close button.
+        "close" => {
+            window.close().map_err(|e| e.to_string())?;
+            Ok(false)
+        }
+        _ => Err("未知窗口操作".into()),
+    }
 }
 
 /* ------------------------------------------------- 资源管理器复制的文件列表 */

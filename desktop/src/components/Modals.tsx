@@ -1352,7 +1352,7 @@ export function SettingsModal({
               })}
             </div>
             <div className="mt-2 text-[11px] leading-relaxed text-ink-mute">
-              3 套完整氛围均由全局背景、玻璃材质、动态强调渐变与标题栏共同组成。
+              5 套完整氛围均由全局动态背景、玻璃材质、流光描边、强调渐变与自绘标题栏共同组成。
             </div>
           </div>
         </div>

@@ -14,6 +14,7 @@ import {
   Toast,
 } from "./components/Modals";
 import { api, events } from "./bridge";
+import ThemeTitleBar from "./components/ThemeTitleBar";
 import type { Device, IncomingRequest, Message, SelfView, Settings } from "./types";
 import { themeInfo, type ThemeId } from "./themes";
 
@@ -49,11 +50,8 @@ export default function App() {
   const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string; error: string } | null>(null);
   const [pinChecking, setPinChecking] = useState(false);
   const pinResolver = useRef<((pin: string | null) => void) | null>(null);
-  const anyOverlay =
-    showConnect || showQR || showSettings || showScan || showHistory || incoming.length > 0 || !!pinAsk;
   const [themeId, setThemeId] = useState<ThemeId>(() => themeInfo(localStorage.getItem("linsend-theme-v2")).id);
   const themeMeta = themeInfo(themeId);
-  const effectiveTheme = themeMeta.dark ? "dark" : "light";
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
@@ -142,38 +140,7 @@ export default function App() {
     document.documentElement.dataset.theme = themeId;
     delete document.documentElement.dataset.skin;
     localStorage.setItem("linsend-theme-v2", themeId);
-    const css = getComputedStyle(document.documentElement);
-    const caption = css.getPropertyValue("--canvas").trim();
-    const foreground = css.getPropertyValue("--ink").trim();
-    // 原生标题栏跟着主题走，避免顶部一条蓝框和主体脱节
-    api.setTitlebar(effectiveTheme, caption, foreground, anyOverlay).catch(() => {});
-  }, [themeId, themeMeta.dark, effectiveTheme]);
-
-  /* 弹窗打开时：
-     1) 标题栏一起压暗，混进遮罩里（否则遮罩盖不住原生标题栏，顶部会留一条亮带）；
-     2) 再刷一次属性，避免 DWM 把它画成「非激活」色。 */
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      const css = getComputedStyle(document.documentElement);
-      api.setTitlebar(
-        effectiveTheme,
-        css.getPropertyValue("--canvas").trim(),
-        css.getPropertyValue("--ink").trim(),
-        anyOverlay
-      ).catch(() => {});
-    }, 40);
-    return () => window.clearTimeout(t);
-  }, [
-    showConnect,
-    showQR,
-    showSettings,
-    showScan,
-    showHistory,
-    incoming,
-    themeId,
-    effectiveTheme,
-    anyOverlay,
-  ]);
+  }, [themeId, themeMeta.dark]);
 
   /* ------------------------------------------------------------ bootstrap */
   useEffect(() => {
@@ -592,7 +559,9 @@ export default function App() {
   }, [notify]);
 
   return (
-    <div className="app-shell h-screen w-screen flex overflow-hidden bg-[var(--canvas)] text-ink select-none">
+    <div className="app-shell h-screen w-screen flex flex-col overflow-hidden bg-[var(--canvas)] text-ink select-none">
+      <ThemeTitleBar />
+      <div className="theme-workspace flex-1 min-h-0 flex overflow-hidden">
       <Sidebar
         me={me}
         devices={devices}
@@ -637,6 +606,7 @@ export default function App() {
         onRetry={retrySend}
         onToggleFavorite={toggleFavorite}
       />
+      </div>
 
       <ConnectModal
         isOpen={showConnect}

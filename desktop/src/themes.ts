@@ -1,4 +1,4 @@
-export type ThemeId = "aurora" | "ember" | "celadon";
+export type ThemeId = "prism" | "obsidian" | "verdant" | "citrus" | "titanium";
 
 export type ThemeInfo = {
   id: ThemeId;
@@ -7,37 +7,55 @@ export type ThemeInfo = {
   desc: string;
   effect: string;
   dark: boolean;
-  swatch: [string, string, string?];
+  swatch: [string, string, string];
 };
 
-/** Three identity themes; motion and materials live in index.css, not just a different accent. */
+/** Five complete visual languages shared by the app shell, components and custom titlebar. */
 export const THEMES: ThemeInfo[] = [
   {
-    id: "aurora",
-    label: "极光星穹",
-    en: "AURORA VEIL",
-    desc: "深海蓝玻璃、流动极光与星屑微光",
-    effect: "极光流体 · 星屑呼吸 · 渐变流光",
-    dark: true,
-    swatch: ["#22d3ee", "#818cf8", "#0b1630"],
-  },
-  {
-    id: "ember",
-    label: "鎏金余烬",
-    en: "GILDED EMBER",
-    desc: "曜石暖黑、琥珀金线与缓慢上升的火星",
-    effect: "金线扫光 · 余烬浮升 · 暖色辉光",
-    dark: true,
-    swatch: ["#fbbf24", "#fb7185", "#24130c"],
-  },
-  {
-    id: "celadon",
-    label: "青瓷流云",
-    en: "CELADON MIST",
-    desc: "温润瓷白、青绿烟云与半透宋瓷釉面",
-    effect: "流云漂移 · 釉面高光 · 青绿渐变",
+    id: "prism",
+    label: "流光棱镜",
+    en: "PRISM GLASS",
+    desc: "珠光液态玻璃、虹彩流光与星尘散景",
+    effect: "虹彩漂移 · 玻璃反光 · 渐变幻彩",
     dark: false,
-    swatch: ["#14b8a6", "#7dd3fc", "#f4fbf7"],
+    swatch: ["#ff8ecb", "#7b74ff", "#50dcff"],
+  },
+  {
+    id: "obsidian",
+    label: "曜夜脉冲",
+    en: "OBSIDIAN FLUX",
+    desc: "深空暗紫、霓虹光束与透视电网",
+    effect: "网格穿行 · 光束呼吸 · 霓虹脉冲",
+    dark: true,
+    swatch: ["#42e3ff", "#7468ff", "#f963d5"],
+  },
+  {
+    id: "verdant",
+    label: "森氧呼吸",
+    en: "VERDANT BLOOM",
+    desc: "深林绿丝绒侧栏、象牙留白与叶影",
+    effect: "叶影摇曳 · 有机形变 · 呼吸微光",
+    dark: false,
+    swatch: ["#143f34", "#73d58d", "#d5f36a"],
+  },
+  {
+    id: "citrus",
+    label: "橘子汽水",
+    en: "CITRUS SODA",
+    desc: "奶油底色、电光蓝与果冻橙气泡",
+    effect: "流体色块 · 果冻高光 · 条纹脉冲",
+    dark: false,
+    swatch: ["#ffbf3d", "#ff5a2b", "#245cff"],
+  },
+  {
+    id: "titanium",
+    label: "钛银流线",
+    en: "TITANIUM SILK",
+    desc: "液态铬银、深石墨与青柠信号光",
+    effect: "铬银流线 · 机械扫光 · 信号呼吸",
+    dark: false,
+    swatch: ["#c8f34b", "#93a6b7", "#111820"],
   },
 ];
 

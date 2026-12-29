@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.7**：`LanSend_1.7.7_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7) 的 Assets 中）
-- **安卓 1.10.9**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7)）
+- **Windows 1.7.8**：`LanSend_1.7.8_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8) 的 Assets 中）
+- **安卓 1.10.9**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8)）
   - `LanShare-1.10.9-arm64-v8a.apk` — 47.4 MB，绝大多数手机
   - `LanShare-1.10.9-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
   - `LanShare-1.10.9-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.7 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.9。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.8 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.9。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,14 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.7 / 安卓端 1.10.9）
+## 当前版本（桌面端 1.7.8 / 安卓端 1.10.9）
+
+### 桌面端 1.7.8 · 五套现代全局动效主题与融合标题栏
+
+- 用五套完整视觉语言替换旧主题：流光棱镜（珠光液态玻璃）、曜夜脉冲（唯一深色，霓虹光束）、森氧呼吸（深林侧栏与有机光感）、橘子汽水（橙蓝果冻流体）、钛银流线（液态铬银与青柠信号）。
+- 动效覆盖全局：流体背景、侧栏专属材质、动态渐变气泡/按钮、呼吸头像、高光扫过、滚动/传输进度流光、玻璃弹窗；支持系统减少动态效果。
+- Windows 原生实色标题栏替换为应用内自绘标题栏：品牌、状态、窗口按钮都融入主题背景与高光；仍支持拖动、双击最大化、最小化、最大化/还原与关闭到托盘。
+- 真机连续操作验证四类窗口行为；默认主题的实机截图确认顶部标题栏为粉紫到青蓝主题渐变而非白色系统框。
 
 ### 桌面端 1.7.7 · 三套全局特效主题与交互修复
 
