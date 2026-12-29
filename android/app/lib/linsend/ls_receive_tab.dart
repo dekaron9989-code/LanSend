@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_bottom_bar.dart';
-import 'package:localsend_app/linsend/ls_help_page.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
-import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
-import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/receive_history_provider.dart';
@@ -149,34 +146,6 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
                     icon: Icons.history_rounded,
                     value: settings.saveToHistory,
                     onChanged: (v) => context.ref.notifier(settingsProvider).setSaveToHistory(v),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          LsSectionHeader(title: '更多'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: LsCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Column(
-                children: [
-                  LsListTile(
-                    icon: Icons.qr_code_2_rounded,
-                    title: '接收设置与二维码',
-                    subtitle: '对方扫码就能连你 · 存储目录、接收 PIN、网页接收',
-                    onTap: () => context.push(() => const _RawTabPage(title: '接收设置', child: ReceiveTab())),
-                  ),
-                  LsListTile(
-                    icon: Icons.menu_book_rounded,
-                    title: '帮助与关于',
-                    subtitle: '使用说明、保存位置与常见问题',
-                    onTap: () => context.push(() => const LsHelpPage()),
-                  ),
-                  LsListTile(
-                    icon: Icons.campaign_outlined,
-                    title: '版本更新记录',
-                    onTap: () => context.push(() => const ChangelogPage()),
                   ),
                 ],
               ),
@@ -594,32 +563,6 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
   }
 }
 
-/// 把原版 Tab 塞进一个带标题的页面里（保留全部高级选项）
-class _RawTabPage extends StatelessWidget {
-  final String title;
-  final Widget child;
-
-  const _RawTabPage({required this.title, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final ls = LsColor.of(context);
-    return Scaffold(
-      backgroundColor: ls.bg,
-      appBar: AppBar(
-        backgroundColor: ls.bg,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        foregroundColor: ls.text,
-        title: Text(title, style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w600)),
-      ),
-      body: child,
-    );
-  }
-}
-
-
-/// 霓虹 HUD 面板四角括号
 class _HudFramePainter extends CustomPainter {
   final Color color;
 

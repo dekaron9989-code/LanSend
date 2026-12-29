@@ -510,6 +510,7 @@ class LsField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final EdgeInsetsGeometry padding;
+  final bool compact;
 
   const LsField({
     this.controller,
@@ -522,6 +523,7 @@ class LsField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+    this.compact = false,
     super.key,
   });
 
@@ -560,7 +562,7 @@ class LsField extends StatelessWidget {
     }
 
     return Container(
-      constraints: BoxConstraints(minHeight: 46, maxHeight: multiline ? 180 : double.infinity),
+      constraints: BoxConstraints(minHeight: compact ? 36 : 46, maxHeight: multiline ? 180 : double.infinity),
       padding: padding,
       decoration: BoxDecoration(
         color: bg,
@@ -591,7 +593,7 @@ class LsField extends StatelessWidget {
               textInputAction: multiline ? TextInputAction.newline : TextInputAction.done,
               style: TextStyle(
                 color: ls.text,
-                fontSize: ls.isPixel ? 13 : 14.5,
+                fontSize: ls.isPixel ? 13 : (compact ? 13 : 14.5),
                 height: 1.4,
                 fontFamily: ls.isPixel ? kLsPixelFont : null,
                 fontFamilyFallback: ls.isPixel ? const [kLsPixelLatin] : null,
@@ -609,7 +611,7 @@ class LsField extends StatelessWidget {
                 focusedErrorBorder: InputBorder.none,
                 hintText: hint,
                 hintStyle: TextStyle(color: ls.textDim, fontSize: ls.isPixel ? 12.5 : 14),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                contentPadding: EdgeInsets.symmetric(vertical: compact ? 7 : 12),
               ),
             ),
           ),

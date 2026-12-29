@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
+import 'package:localsend_app/linsend/app_info.dart';
 import 'package:localsend_app/linsend/ls_contrast.dart';
 import 'package:localsend_app/linsend/ls_bottom_bar.dart';
 import 'package:localsend_app/linsend/ls_diagnose_page.dart';
@@ -98,152 +99,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           ),
           const SizedBox(height: 10),
 
-          // ① 本机身份（名称）
+          // 本机身份、端口与地址合并为一块紧凑信息面板。
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: _SettingsPanel(
-              padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      LsAvatar(name: settings.alias, fingerprint: settings.alias, size: 36),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('本机名称', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 2),
-                            Text('对方在设备列表里看到的名字', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LsField(
-                          controller: _alias,
-                          hint: '例如 小明的手机',
-                          icon: Icons.badge_outlined,
-                          maxLines: 1,
-                          onSubmitted: (v) => _saveAlias(v),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      LsButton(
-                        label: '保存',
-                        height: 44,
-                        onPressed: () => _saveAlias(_alias.text),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ② 网络（监听端口）
-          LsSectionHeader(title: '网络'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: _SettingsPanel(
-              padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('监听端口', style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 3),
-                  Text('默认 53317；改完会重启接收服务', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LsField(
-                          controller: _port,
-                          hint: '53317',
-                          keyboardType: TextInputType.number,
-                          icon: Icons.settings_ethernet_rounded,
-                          onSubmitted: (v) => _savePort(v),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      LsButton(label: '应用', height: 44, onPressed: () => _savePort(_port.text)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ③ 本机连接信息（大号，照着念给对方就能连）
-          LsSectionHeader(title: '本机连接信息'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-            child: _SettingsPanel(
-              padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.lan_outlined, size: 15, color: ls.textDim),
-                      const SizedBox(width: 6),
-                      Text('本机地址', style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
-                      const Spacer(),
-                      LsChip(label: settings.https ? 'HTTPS' : 'HTTP', color: ls.accent),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${context.ref.watch(localIpProvider).localIps.firstOrNull ?? "—"}:${settings.port}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: ls.text,
-                            fontSize: ls.isPixel ? 16 : 18,
-                            fontWeight: FontWeight.w700,
-                            fontFamily: 'monospace',
-                            height: 1.25,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Semantics(
-                        button: true,
-                        label: '复制本机地址',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            final ip = context.ref.read(localIpProvider).localIps.firstOrNull ?? '';
-                            Clipboard.setData(ClipboardData(text: '$ip:${settings.port}'));
-                            showLsToast(context, '已复制本机地址');
-                          },
-                          child: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: ls.accentSoft,
-                              borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 12),
-                            ),
-                            child: Icon(Icons.copy_rounded, size: 18, color: ls.accent),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text('对方搜不到你时，在「手动连接」里填这串地址', style: TextStyle(color: ls.textDim, fontSize: 11, height: 1.35)),
-                ],
-              ),
-            ),
+            child: _compactDeviceInfo(context, ls, settings),
           ),
 
           // ④ 外观（主题 + 主题包 + 动效）
@@ -564,10 +423,17 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               child: Column(
                 children: [
                   LsListTile(
-                    icon: Icons.menu_book_rounded,
-                    title: '帮助与关于',
-                    subtitle: '使用说明、保存位置、协议与隐私都写在 App 内',
+                    icon: Icons.help_outline_rounded,
+                    title: lsT(context, '帮助', 'Help'),
+                    subtitle: lsT(context, '快速上手、保存位置、主题与常见问题', 'Getting started, storage, themes and troubleshooting'),
                     onTap: () => context.push(() => const LsHelpPage()),
+                  ),
+                  LsListTile(
+                    icon: Icons.info_outline_rounded,
+                    title: lsT(context, '关于 LanShare', 'About LanShare'),
+                    subtitle: lsT(context, '版本、协议兼容与开源许可', 'Version, protocol compatibility and open-source licenses'),
+                    trailingText: 'v${AppBuildInfo.version}',
+                    onTap: () => context.push(() => const LsAboutPage()),
                   ),
                   LsListTile(
                     icon: Icons.translate_rounded,
@@ -615,6 +481,126 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
     await context.ref.notifier(settingsProvider).setDestination(null);
     if (!mounted) return;
     showLsToast(context, '已恢复默认下载目录');
+  }
+
+  Widget _compactDeviceInfo(BuildContext context, LsColor ls, dynamic settings) {
+    Widget action(String label, VoidCallback onTap) => Semantics(
+          button: true,
+          label: label,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ls.accentSoft,
+                borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 10),
+              ),
+              child: ExcludeSemantics(child: Text(label, style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
+            ),
+          ),
+        );
+    Widget label(IconData icon, String text) => SizedBox(
+          width: 84,
+          child: Row(
+            children: [
+              Icon(icon, size: 15, color: ls.textDim),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        );
+    return _SettingsPanel(
+      padding: const EdgeInsets.fromLTRB(10, 3, 10, 3),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 42,
+            child: Row(
+              children: [
+                label(Icons.badge_outlined, '本机名称'),
+                Expanded(
+                  child: LsField(
+                    controller: _alias,
+                    hint: '例如 小明的手机',
+                    maxLines: 1,
+                    compact: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    onSubmitted: (v) => _saveAlias(v),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                action('保存', () => _saveAlias(_alias.text)),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: ls.line),
+          SizedBox(
+            height: 42,
+            child: Row(
+              children: [
+                label(Icons.settings_ethernet_rounded, '监听端口'),
+                SizedBox(
+                  width: 108,
+                  child: LsField(
+                    controller: _port,
+                    hint: '53317',
+                    keyboardType: TextInputType.number,
+                    compact: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    onSubmitted: (v) => _savePort(v),
+                  ),
+                ),
+                const Spacer(),
+                action('应用', () => _savePort(_port.text)),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: ls.line),
+          SizedBox(
+            height: 42,
+            child: Row(
+              children: [
+                label(Icons.lan_outlined, '本机地址'),
+                Expanded(
+                  child: Text(
+                    '${context.ref.watch(localIpProvider).localIps.firstOrNull ?? "—"}:${settings.port}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ls.text, fontSize: ls.isPixel ? 12.5 : 13, fontWeight: FontWeight.w700, fontFamily: 'monospace', height: 1.2),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                LsChip(label: settings.https ? 'HTTPS' : 'HTTP', color: ls.accent),
+                const SizedBox(width: 5),
+                Semantics(
+                  button: true,
+                  label: '复制本机地址',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      final ip = context.ref.read(localIpProvider).localIps.firstOrNull ?? '';
+                      Clipboard.setData(ClipboardData(text: '$ip:${settings.port}'));
+                      showLsToast(context, '已复制本机地址');
+                    },
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(color: ls.accentSoft, borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 10)),
+                      child: Icon(Icons.copy_rounded, size: 16, color: ls.accent),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showThemePreview(BuildContext context, LsSkin skin) async {

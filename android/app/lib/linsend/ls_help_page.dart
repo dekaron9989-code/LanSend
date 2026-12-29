@@ -4,7 +4,7 @@ import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 
-/// LanShare 内置帮助与关于：所有说明、协议、隐私都写在 App 里，
+/// LanShare 内置帮助：所有说明、协议、隐私都写在 App 里，
 /// 不再跳转任何官网 / 仓库 / 文档站，也不依赖外部网页。
 class LsHelpPage extends StatelessWidget {
   const LsHelpPage({super.key});
@@ -27,7 +27,7 @@ class LsHelpPage extends StatelessWidget {
                   children: [
                     LsIconButton(icon: Icons.arrow_back_rounded, semanticLabel: '返回', onPressed: () => Navigator.of(context).maybePop()),
                     const SizedBox(width: 6),
-                    Text('帮助与关于', style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w700)),
+                    Text('帮助', style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
@@ -96,52 +96,7 @@ class LsHelpPage extends StatelessWidget {
                         ('换手机怎么保留会话', '会话记录仅存本机，卸载会清空；重要文件请在系统相册/文件里另存。'),
                       ],
                     ),
-                    const LsSectionHeader(title: '关于'),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
-                      child: LsCard(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    gradient: ls.grad,
-                                    borderRadius: BorderRadius.circular(ls.cardRadius * 0.5),
-                                  ),
-                                  child: const Icon(Icons.swap_horiz_rounded, color: Colors.white),
-                                ),
-                                const SizedBox(width: 12),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('LanShare', style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w800)),
-                                    const SizedBox(height: 2),
-                                    Text('局域网直传 · 聊天式收发', style: TextStyle(color: ls.textDim, fontSize: 12)),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Divider(height: 1, color: ls.line),
-                            const SizedBox(height: 12),
-                            _kv(ls, '版本', '$appVersion（build $appBuild）'),
-                            _kv(ls, '包名', 'com.lanshare.app'),
-                            _kv(ls, '协议', 'LocalSend v2 · 端口 53317'),
-                            _kv(ls, '签名', '自签证书 · v2/v3 校验'),
-                            const SizedBox(height: 10),
-                            Text(
-                              '本页内容全部内置在 App 内，不跳转任何外部网站。',
-                              style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.4),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+
                   ],
                 ),
               ),
@@ -177,16 +132,127 @@ class LsHelpPage extends StatelessWidget {
     );
   }
 
-  Widget _kv(LsColor ls, String k, String v) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 52, child: Text(k, style: TextStyle(color: ls.textDim, fontSize: 12))),
-          Expanded(child: Text(v, style: TextStyle(color: ls.text, fontSize: 12, height: 1.35))),
-        ],
+}
+
+/// 独立“关于”页：只展示版本、协议与许可，不再保留版本更新记录。
+class LsAboutPage extends StatelessWidget {
+  const LsAboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return Scaffold(
+      backgroundColor: ls.isFx ? Colors.transparent : ls.bg,
+      body: LsBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Ls.pagePad, 8, Ls.pagePad, 4),
+                child: Row(
+                  children: [
+                    LsIconButton(icon: Icons.arrow_back_rounded, semanticLabel: '返回', onPressed: () => Navigator.of(context).maybePop()),
+                    const SizedBox(width: 6),
+                    Text('关于', style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 28),
+                  children: [
+                    const LsSectionHeader(title: '应用信息'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+                      child: _AboutCard(
+                        ls: ls,
+                        children: [
+                          const _AboutBrand(),
+                          const SizedBox(height: 12),
+                          Divider(height: 1, color: ls.line),
+                          const SizedBox(height: 8),
+                          _AboutRow(ls: ls, k: '版本', v: '${LsHelpPage.appVersion}（build ${LsHelpPage.appBuild}）'),
+                          _AboutRow(ls: ls, k: '包名', v: 'com.lanshare.app'),
+                          _AboutRow(ls: ls, k: '平台', v: 'Android · Flutter'),
+                        ],
+                      ),
+                    ),
+                    const LsSectionHeader(title: '协议与许可'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Ls.pagePad),
+                      child: _AboutCard(
+                        ls: ls,
+                        children: [
+                          _AboutRow(ls: ls, k: '传输协议', v: '兼容 LocalSend v2，支持 HTTP / HTTPS、局域网发现与断点续传。'),
+                          _AboutRow(ls: ls, k: '开源许可', v: '基于 LocalSend 1.19.1（Apache License 2.0）二次开发，保留原许可、版权声明与修改说明。'),
+                          _AboutRow(ls: ls, k: '隐私', v: '无账号、无遥测；文件与文字只在局域网设备间点对点传输。'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Center(
+                      child: Text('LanShare · 局域网直传', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+class _AboutCard extends StatelessWidget {
+  final LsColor ls;
+  final List<Widget> children;
+  const _AboutCard({required this.ls, required this.children});
+  @override
+  Widget build(BuildContext context) => LsCard(padding: const EdgeInsets.fromLTRB(14, 12, 14, 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children));
+}
+
+class _AboutBrand extends StatelessWidget {
+  const _AboutBrand();
+  @override
+  Widget build(BuildContext context) {
+    final ls = LsColor.of(context);
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(gradient: ls.grad, borderRadius: BorderRadius.circular(ls.cardRadius * 0.45)),
+          child: const Icon(Icons.swap_horiz_rounded, color: Colors.white, size: 22),
+        ),
+        const SizedBox(width: 11),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('LanShare', style: TextStyle(color: ls.text, fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 1),
+            Text('局域网直传 · 聊天式收发', style: TextStyle(color: ls.textDim, fontSize: 11.5)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AboutRow extends StatelessWidget {
+  final LsColor ls;
+  final String k;
+  final String v;
+  const _AboutRow({required this.ls, required this.k, required this.v});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 66, child: Text(k, style: TextStyle(color: ls.textDim, fontSize: 11.5))),
+            Expanded(child: Text(v, style: TextStyle(color: ls.text, fontSize: 11.5, height: 1.4))),
+          ],
+        ),
+      );
 }

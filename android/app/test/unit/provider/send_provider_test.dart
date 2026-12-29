@@ -133,7 +133,7 @@ void main() {
     client.prepareUploadResponse.complete(
       const PrepareUploadResult(
         statusCode: 200,
-        response: PrepareUploadResponseDto(sessionId: 'remote-session', files: {'file-id': 'token'}),
+        response: PrepareUploadResponseDto(sessionId: 'remote-session', files: {'file-id': 'token'}, offsets: {}),
       ),
     );
     await session;
@@ -189,7 +189,7 @@ void main() {
       client.prepareUploadResponse.complete(
         const PrepareUploadResult(
           statusCode: 200,
-          response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+          response: PrepareUploadResponseDto(sessionId: 'remote', files: {}, offsets: {}),
         ),
       );
       await session;
