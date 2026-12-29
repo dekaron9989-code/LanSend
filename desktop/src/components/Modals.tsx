@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Input, Spinner, Tooltip } from "@heroui/react";
+import {Button, Input, Spinner} from "@heroui/react";
 import { getVersion } from "@tauri-apps/api/app";
 import QRCode from "qrcode";
 import type {
@@ -35,7 +35,7 @@ import {
   IconX,
 } from "../Icons";
 import { Sheet, SheetBody, SheetFoot, SheetHead, Toggle } from "./Overlay";
-import { SKINS, type SkinId } from "../themes";
+import { THEMES, type ThemeId } from "../themes";
 
 const fieldWrap =
   "bg-raised shadow-hair rounded-[12px] data-[hover=true]:bg-raised group-data-[focus=true]:bg-raised group-data-[focus=true]:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-soft)]";
@@ -917,15 +917,13 @@ export function SettingsModal({
   onClose,
   me,
   settings,
-  theme,
-  skin,
-  onSelectSkin,
+  themeId,
+  onSelectTheme,
   onSaveAlias,
   onPickDir,
   onToggleAutoAccept,
   onSetAutoAcceptMode,
   onSetPin,
-  onToggleTheme,
   onOpenDir,
   onToggleAlwaysOnTop,
   onToggleAutostart,
@@ -937,15 +935,13 @@ export function SettingsModal({
   onClose: () => void;
   me: SelfView | null;
   settings: Settings | null;
-  theme: "light" | "dark";
-  skin: SkinId;
-  onSelectSkin: (skin: SkinId) => void;
+  themeId: ThemeId;
+  onSelectTheme: (theme: ThemeId) => void;
   onSaveAlias: (alias: string) => Promise<void>;
   onPickDir: () => Promise<void>;
   onToggleAutoAccept: (v: boolean) => void;
   onSetAutoAcceptMode: (mode: "off" | "favorites" | "all") => void;
   onSetPin: (pin: string) => Promise<void>;
-  onToggleTheme: () => void;
   onOpenDir: () => void;
   onToggleAlwaysOnTop: (v: boolean) => void;
   onToggleAutostart: (v: boolean) => void;
@@ -1146,16 +1142,14 @@ export function SettingsModal({
               isReadOnly
               classNames={{ inputWrapper: "bg-raised shadow-hair rounded-[12px]", input: "text-[12px] text-ink-soft" }}
             />
-            <Tooltip content="选择目录">
-              <Button size="sm" variant="flat" className="bg-raised text-ink-soft shadow-hair text-[13px] data-[hover=true]:text-ink" onPress={onPickDir}>
+            <Button title="选择目录" size="sm" variant="flat" className="bg-raised text-ink-soft shadow-hair text-[13px] data-[hover=true]:text-ink" onPress={onPickDir}>
                 选择
               </Button>
-            </Tooltip>
-            <Tooltip content="打开目录">
-              <Button size="sm" isIconOnly variant="flat" className="bg-raised text-ink-soft shadow-hair data-[hover=true]:text-accent" onPress={onOpenDir}>
+            
+            <Button title="打开目录" size="sm" isIconOnly variant="flat" className="bg-raised text-ink-soft shadow-hair data-[hover=true]:text-accent" onPress={onOpenDir}>
                 <IconDownload size={15} />
               </Button>
-            </Tooltip>
+            
           </div>
         </div>
 
@@ -1317,53 +1311,48 @@ export function SettingsModal({
             </div>
             <Toggle checked={!!settings?.checkUpdate} />
           </button>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={theme === "dark"}
-            onClick={onToggleTheme}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-b-[14px] transition-colors hover:bg-accent-soft/40"
-          >
-            <div>
-              <div className="text-[13px] text-ink">深色模式</div>
-              <div className="mt-0.5 text-[11.5px] text-ink-mute">夜间使用更护眼</div>
-            </div>
-            <Toggle checked={theme === "dark"} />
-          </button>
-          <div className="px-3.5 py-3 border-t border-line">
+          <div className="px-3.5 py-3 border-t border-line rounded-b-[14px]">
             <div className="flex items-baseline justify-between gap-3">
-              <div className="text-[13px] text-ink">主题配色 · 安卓同款</div>
-              <div className="text-[11px] text-ink-mute">当前：{SKINS.find((item) => item.id === skin)?.label}</div>
+              <div className="text-[13px] text-ink">主题氛围</div>
+              <div className="text-[11px] text-ink-mute">当前：{THEMES.find((item) => item.id === themeId)?.label}</div>
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="主题配色">
-              {SKINS.map((item) => {
-                const active = item.id === skin;
+            <div className="mt-2.5 grid gap-2" role="radiogroup" aria-label="主题氛围">
+              {THEMES.map((item) => {
+                const active = item.id === themeId;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    title={`${item.label} · ${item.desc}`}
-                    onClick={() => onSelectSkin(item.id)}
+                    onClick={() => onSelectTheme(item.id)}
                     className={[
-                      "h-10 px-2 rounded-[10px] flex items-center gap-2 text-left text-[12px] transition-colors",
-                      active
-                        ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
-                        : "bg-surface text-ink-soft ring-1 ring-[color:var(--line)] hover:bg-accent-soft/40",
+                      "relative overflow-hidden rounded-[13px] px-3 py-2.5 text-left transition-all duration-200",
+                      active ? "shadow-[0_0_0_2px_var(--accent),0_10px_24px_-16px_var(--accent)]" : "opacity-85 hover:opacity-100 hover:-translate-y-px",
                     ].join(" ")}
+                    style={{
+                      background: `linear-gradient(125deg, ${item.swatch[2] ?? item.swatch[0]} 8%, ${item.swatch[0]}22 56%, ${item.swatch[1]}30 100%)`,
+                      color: item.dark ? "#f1f5ff" : "#143b34",
+                    }}
                   >
-                    <span
-                      className="h-4 w-4 rounded-full shrink-0 shadow-hair"
-                      style={{ background: `linear-gradient(135deg, ${item.swatch[0]}, ${item.swatch[1]})` }}
-                    />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <span className="flex -space-x-1.5 shrink-0">
+                        {item.swatch.map((color, i) => <span key={i} className="h-5 w-5 rounded-full ring-2 ring-white/40" style={{ background: color }} />)}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="text-[13px] font-bold tracking-wide">{item.label}</span>
+                        <span className="ml-2 text-[9px] font-semibold tracking-[0.16em] opacity-60">{item.en}</span>
+                        <span className="mt-0.5 block truncate text-[11px] opacity-75">{item.desc}</span>
+                      </span>
+                      {active && <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold">使用中</span>}
+                    </span>
+                    <span className="mt-1.5 block text-[10px] tracking-wide opacity-65">✦ {item.effect}</span>
                   </button>
                 );
               })}
             </div>
             <div className="mt-2 text-[11px] leading-relaxed text-ink-mute">
-              共 {SKINS.length} 套配色；极光、霓虹、像素、全息等固定明暗的主题会自动同步标题栏。
+              3 套完整氛围均由全局背景、玻璃材质、动态强调渐变与标题栏共同组成。
             </div>
           </div>
         </div>
@@ -1380,8 +1369,7 @@ export function SettingsModal({
               <span className="num font-mono text-[19px] tracking-[0.22em] text-accent">
                 {settings?.code || "——————"}
               </span>
-              <Tooltip content="换一个连接码">
-                <Button
+              <Button title="换一个连接码"
                   size="sm"
                   isIconOnly
                   variant="flat"
@@ -1390,7 +1378,7 @@ export function SettingsModal({
                 >
                   <IconRefresh size={14} />
                 </Button>
-              </Tooltip>
+              
             </div>
           </div>
         </div>
@@ -1502,9 +1490,21 @@ type HistoryRow = {
   dir: string;
   ts: number;
   device: string;
+  category: Exclude<HistoryCategory, "all">;
 };
 
 /** 传输历史：直接从聊天记录里筛「已完成的文件」，不额外存库 */
+type HistoryCategory = "all" | "image" | "document" | "video" | "audio" | "archive" | "other";
+function historyCategory(name: string): Exclude<HistoryCategory, "all"> {
+  const ext = name.toLowerCase().split(".").pop() ?? "";
+  if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "heif", "avif", "ico", "tif", "tiff"].includes(ext)) return "image";
+  if (["mp4", "mkv", "mov", "avi", "wmv", "webm", "flv", "m4v", "ts"].includes(ext)) return "video";
+  if (["mp3", "wav", "flac", "aac", "ogg", "m4a", "opus", "wma"].includes(ext)) return "audio";
+  if (["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "rtf", "csv", "json", "xml", "html", "epub"].includes(ext)) return "document";
+  if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso"].includes(ext)) return "archive";
+  return "other";
+}
+
 export function HistoryModal({
   isOpen,
   onClose,
@@ -1525,8 +1525,9 @@ export function HistoryModal({
   onClear: () => void;
 }) {
   const [filter, setFilter] = useState<"all" | "in" | "out">("all");
+  const [category, setCategory] = useState<HistoryCategory>("all");
 
-  const rows = useMemo(() => {
+  const allRows = useMemo(() => {
     const out: HistoryRow[] = [];
     for (const [deviceId, list] of Object.entries(messages)) {
       const dev = devices.find((d) => d.id === deviceId);
@@ -1540,6 +1541,7 @@ export function HistoryModal({
             messageId: m.id,
             fileId: f.id,
             name: f.name,
+            category: historyCategory(f.name),
             size: f.size,
             path: f.path,
             dir: m.dir,
@@ -1550,8 +1552,11 @@ export function HistoryModal({
       }
     }
     out.sort((a, b) => b.ts - a.ts);
-    return out.filter((r) => (filter === "all" ? true : r.dir === filter));
-  }, [messages, devices, filter]);
+    return out;
+  }, [messages, devices]);
+
+  const rows = allRows.filter((r) => (filter === "all" || r.dir === filter) && (category === "all" || r.category === category));
+  const categoryCount = (key: HistoryCategory) => key === "all" ? allRows.length : allRows.filter((r) => r.category === key).length;
 
   const totalSize = rows.reduce((s, r) => s + r.size, 0);
 
@@ -1589,7 +1594,7 @@ export function HistoryModal({
           <Button
             size="sm"
             variant="flat"
-            isDisabled={rows.length === 0}
+            isDisabled={allRows.length === 0}
             className="ml-auto h-7 min-w-0 px-2.5 bg-transparent text-[11.5px] text-danger data-[disabled=true]:opacity-40"
             startContent={<IconTrash size={12} />}
             onPress={onClear}
@@ -1598,10 +1603,37 @@ export function HistoryModal({
           </Button>
         </div>
 
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="文件分类">
+          {([
+            ["all", "全部类型"],
+            ["image", "图片"],
+            ["document", "文档"],
+            ["video", "视频"],
+            ["audio", "音频"],
+            ["archive", "压缩包"],
+            ["other", "其他"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={category === key}
+              onClick={() => setCategory(key)}
+              className={[
+                "h-6 px-2 rounded-[8px] text-[11px] transition-colors",
+                category === key
+                  ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
+                  : "text-ink-mute hover:bg-raised hover:text-ink",
+              ].join(" ")}
+            >
+              {label}<span className="num ml-1 opacity-60">{categoryCount(key)}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="mt-3 rounded-[14px] bg-raised shadow-hair divide-y divide-line max-h-[320px] overflow-y-auto">
           {rows.length === 0 && (
             <div className="px-3 py-10 text-center text-[12px] text-ink-mute">
-              还没有传过文件。发一个试试？
+              {allRows.length === 0 ? "还没有传过文件。发一个试试？" : "当前筛选下没有文件，换一个方向或类型。"}
             </div>
           )}
           {rows.map((r) => (
@@ -1623,8 +1655,7 @@ export function HistoryModal({
                 </span>
               </span>
               <span className="flex items-center gap-0.5 shrink-0">
-                <Tooltip content="打开">
-                  <Button
+                <Button title="打开"
                     isIconOnly
                     size="sm"
                     variant="light"
@@ -1633,9 +1664,8 @@ export function HistoryModal({
                   >
                     <IconFolderOpen size={14} />
                   </Button>
-                </Tooltip>
-                <Tooltip content="在文件夹中显示">
-                  <Button
+                
+                <Button title="在文件夹中显示"
                     isIconOnly
                     size="sm"
                     variant="light"
@@ -1644,9 +1674,8 @@ export function HistoryModal({
                   >
                     <IconFolder size={14} />
                   </Button>
-                </Tooltip>
-                <Tooltip content="删除这条历史记录（不删除磁盘文件）">
-                  <Button
+                
+                <Button title="删除这条历史记录（不删除磁盘文件）"
                     isIconOnly
                     size="sm"
                     variant="light"
@@ -1656,7 +1685,7 @@ export function HistoryModal({
                   >
                     <IconTrash size={14} />
                   </Button>
-                </Tooltip>
+                
               </span>
             </div>
           ))}

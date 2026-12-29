@@ -129,7 +129,22 @@ fn main() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
-                debug_log("window close requested -> minimized to tray");
+                // Hiding inside CloseRequested can race the native non-client
+                // close activation and occasionally leave the HWND visible.
+                // Re-assert hide on the next main-thread turn, including the
+                // Win32 SW_HIDE call, after Tauri has finished preventing close.
+                let win = window.clone();
+                let queued = window.run_on_main_thread(move || {
+                    let r = win.hide();
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        winshell::force_hide(hwnd.0 as isize);
+                    }
+                    debug_log(&format!("window close requested -> minimized to tray (confirmed hide={r:?})"));
+                });
+                if let Err(e) = queued {
+                    debug_log(&format!("window close deferred hide queue failed: {e}"));
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -137,7 +152,6 @@ fn main() {
             cmd_js_error,
             cmd_send_text,
             cmd_send_files,
-            cmd_pause_send,
             cmd_cancel_send,
             cmd_answer_request,
             cmd_connect,
@@ -1046,25 +1060,6 @@ async fn send_files_inner(
     })
     .await;
     Ok(())
-}
-
-/// Pauses/resumes all active upload streams of one outgoing file message.
-/// The HTTP requests stay open and already written bytes are not resent.
-#[tauri::command]
-async fn cmd_pause_send(
-    state: State<'_, Arc<AppState>>,
-    message_id: String,
-    paused: bool,
-) -> Result<bool, String> {
-    let control = state
-        .send_controls
-        .lock()
-        .await
-        .get(&message_id)
-        .cloned()
-        .ok_or_else(|| "当前没有可暂停的发送任务".to_string())?;
-    control.set_paused(paused);
-    Ok(paused)
 }
 
 #[tauri::command]
@@ -2030,6 +2025,14 @@ mod winshell {
     extern "system" {
         fn DragQueryFileW(hdrop: *mut c_void, ifile: u32, buf: *mut u16, cch: u32) -> u32;
         fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+    }
+
+    /// Win32 SW_HIDE=0. Used as the final authority after Tauri's async hide.
+    pub fn force_hide(hwnd: isize) {
+        unsafe {
+            let _ = ShowWindow(hwnd as *mut c_void, 0);
+        }
     }
 
     /// 给进程设置 AUMID，Windows 通知才会显示成应用自己的名字

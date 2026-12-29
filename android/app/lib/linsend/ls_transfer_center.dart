@@ -347,7 +347,6 @@ class TaskCenterPage extends StatelessWidget {
                 final progress = _progressOf(task, sessions, transfers);
                 final status = _statusOf(context, task, progress, ls);
                 final canCancel = task.status == MultiSendStatus.waiting || task.status == MultiSendStatus.sending;
-                final paused = task.status == MultiSendStatus.sending && task.sessionId != null && context.ref.notifier(sendProvider).isSessionPaused(task.sessionId!);
                 return Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
@@ -369,11 +368,6 @@ class TaskCenterPage extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (task.status == MultiSendStatus.sending && task.sessionId != null)
-                            TextButton(
-                              onPressed: () => context.ref.notifier(sendProvider).setSessionPaused(task.sessionId!, !paused),
-                              child: Text(paused ? lsT(context, '继续', 'Resume') : lsT(context, '暂停', 'Pause'), style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700)),
-                            ),
                           if (canCancel)
                             TextButton(onPressed: () => MultiSendQueue.instance.cancel(task.id), child: Text(lsT(context, '取消', 'Cancel'), style: TextStyle(color: ls.textDim, fontSize: 12)))
                           else if (task.status == MultiSendStatus.failed && !task.isHistory)
@@ -489,9 +483,6 @@ class TaskCenterPage extends StatelessWidget {
       case MultiSendStatus.waiting:
         return (lsT(context, '排队中，等待前一个目标完成', 'Queued behind the current recipient'), ls.textDim);
       case MultiSendStatus.sending:
-        if (task.sessionId != null && context.ref.notifier(sendProvider).isSessionPaused(task.sessionId!)) {
-          return (lsT(context, '已暂停 · 连接保留，点“继续”恢复发送', 'Paused · connection kept, tap Resume'), ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309));
-        }
         return (lsT(context, '正在发送 ${(progress * 100).round()}%', 'Sending ${(progress * 100).round()}%'), ls.accent);
       case MultiSendStatus.done:
         return (lsT(context, '已发送', 'Sent'), ls.isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D));

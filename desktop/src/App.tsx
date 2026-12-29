@@ -15,7 +15,7 @@ import {
 } from "./components/Modals";
 import { api, events } from "./bridge";
 import type { Device, IncomingRequest, Message, SelfView, Settings } from "./types";
-import { skinInfo, type SkinId } from "./themes";
+import { themeInfo, type ThemeId } from "./themes";
 
 type ToastState = { id: number; text: string; type: "ok" | "err" | "info" } | null;
 
@@ -33,7 +33,6 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
-  const [pausedSends, setPausedSends] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [toast, setToast] = useState<ToastState>(null);
@@ -52,19 +51,9 @@ export default function App() {
   const pinResolver = useRef<((pin: string | null) => void) | null>(null);
   const anyOverlay =
     showConnect || showQR || showSettings || showScan || showHistory || incoming.length > 0 || !!pinAsk;
-  const [theme, setTheme] = useState<"light" | "dark">(
-    (localStorage.getItem("linsend-theme") as "light" | "dark") || "light"
-  );
-  const [skin, setSkin] = useState<SkinId>(() => skinInfo(localStorage.getItem("linsend-skin") || "").id);
-  const skinMeta = skinInfo(skin);
-  const effectiveDark = skinMeta.dark ?? theme === "dark";
-  const effectiveTheme = effectiveDark ? "dark" : "light";
-  const toggleTheme = useCallback(() => {
-    // Fixed-light/dark skins mirror Android; toggling the base mode returns
-    // to the default skin so the click always has a visible effect.
-    if (skinMeta.dark !== null) setSkin("violet");
-    setTheme((t) => (t === "dark" ? "light" : "dark"));
-  }, [skinMeta.dark]);
+  const [themeId, setThemeId] = useState<ThemeId>(() => themeInfo(localStorage.getItem("linsend-theme-v2")).id);
+  const themeMeta = themeInfo(themeId);
+  const effectiveTheme = themeMeta.dark ? "dark" : "light";
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
@@ -148,17 +137,17 @@ export default function App() {
   );
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", effectiveDark);
-    document.documentElement.classList.toggle("light", !effectiveDark);
-    document.documentElement.dataset.skin = skin;
-    localStorage.setItem("linsend-theme", theme);
-    localStorage.setItem("linsend-skin", skin);
+    document.documentElement.classList.toggle("dark", themeMeta.dark);
+    document.documentElement.classList.toggle("light", !themeMeta.dark);
+    document.documentElement.dataset.theme = themeId;
+    delete document.documentElement.dataset.skin;
+    localStorage.setItem("linsend-theme-v2", themeId);
     const css = getComputedStyle(document.documentElement);
     const caption = css.getPropertyValue("--canvas").trim();
     const foreground = css.getPropertyValue("--ink").trim();
     // 原生标题栏跟着主题走，避免顶部一条蓝框和主体脱节
     api.setTitlebar(effectiveTheme, caption, foreground, anyOverlay).catch(() => {});
-  }, [theme, skin, effectiveDark, effectiveTheme]);
+  }, [themeId, themeMeta.dark, effectiveTheme]);
 
   /* 弹窗打开时：
      1) 标题栏一起压暗，混进遮罩里（否则遮罩盖不住原生标题栏，顶部会留一条亮带）；
@@ -181,7 +170,7 @@ export default function App() {
     showScan,
     showHistory,
     incoming,
-    theme,
+    themeId,
     effectiveTheme,
     anyOverlay,
   ]);
@@ -594,36 +583,21 @@ export default function App() {
     }
   }, [notify]);
 
-  const pauseSend = useCallback(async (messageId: string, paused: boolean) => {
-    try {
-      const next = await api.pauseSend(messageId, paused);
-      setPausedSends((prev) => ({ ...prev, [messageId]: next }));
-    } catch (e) {
-      notify(`暂停操作失败：${String(e)}`, "err");
-    }
-  }, [notify]);
-
   const cancelSend = useCallback(async (messageId: string) => {
     try {
       await api.cancelSend(messageId);
-      setPausedSends((prev) => {
-        const next = { ...prev };
-        delete next[messageId];
-        return next;
-      });
     } catch (e) {
       notify(`取消失败：${String(e)}`, "err");
     }
   }, [notify]);
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-[var(--canvas)] text-ink select-none">
+    <div className="app-shell h-screen w-screen flex overflow-hidden bg-[var(--canvas)] text-ink select-none">
       <Sidebar
         me={me}
         devices={devices}
         selected={selected}
         messages={messages}
-        theme={effectiveTheme}
         onSelect={setSelected}
         onConnect={() => setShowConnect(true)}
         onQR={() => setShowQR(true)}
@@ -631,7 +605,6 @@ export default function App() {
         onHistory={() => setShowHistory(true)}
         onSettings={() => setShowSettings(true)}
         onRefresh={refresh}
-        onToggleTheme={toggleTheme}
         onClearChat={(id) => { void clearChatFor(id); }}
         onRemoveDevice={(id) => { void removeDeviceById(id); }}
       />
@@ -655,8 +628,6 @@ export default function App() {
           if (!window.confirm(`确定从磁盘永久删除“${name}”吗？此操作不可撤销。`)) return;
           void deleteTransferFile(selected, messageId, fileId, true);
         }}
-        pausedSends={pausedSends}
-        onPauseSend={(messageId, paused) => { void pauseSend(messageId, paused); }}
         onCancelSend={(messageId) => { void cancelSend(messageId); }}
         onDropFiles={sendFilesInternal}
         onPasteFiles={sendFilesInternal}
@@ -701,15 +672,13 @@ export default function App() {
         onClose={() => setShowSettings(false)}
         me={me}
         settings={settings}
-        theme={effectiveTheme}
-        skin={skin}
-        onSelectSkin={(id) => setSkin(skinInfo(id).id)}
+        themeId={themeId}
+        onSelectTheme={(id) => setThemeId(themeInfo(id).id)}
         onSaveAlias={saveAlias}
         onPickDir={pickDownloadDir}
         onToggleAutoAccept={toggleAutoAccept}
         onSetAutoAcceptMode={setAutoAcceptMode}
         onSetPin={savePin}
-        onToggleTheme={toggleTheme}
         onOpenDir={() => me && api.openPath(me.downloadDir).catch(() => {})}
         onToggleAlwaysOnTop={toggleAlwaysOnTop}
         onToggleAutostart={toggleAutostart}

@@ -1,5 +1,6 @@
 import { IconLaptop, IconPhone } from "../Icons";
 import type { Device } from "../types";
+import BrandGlyph, { type BrandGlyphKey } from "./BrandGlyph";
 
 /**
  * 终端品牌识别。
@@ -16,18 +17,28 @@ export type Brand = {
   name: string;
   from: string;
   to: string;
+  glyph: BrandGlyphKey;
+  fg?: string;
 };
 
 const BRANDS: { match: RegExp; brand: Brand }[] = [
-  { match: /honor|荣耀|\bbvl\b|\bany-|\belp-/i, brand: { key: "honor", name: "荣耀", from: "#142A6B", to: "#2E8BFF" } },
-  { match: /huawei|华为|\bhma\b|\bhnm\b/i, brand: { key: "huawei", name: "华为", from: "#8E1B1B", to: "#E23B3B" } },
-  { match: /xiaomi|redmi|小米|红米|poco/i, brand: { key: "xiaomi", name: "小米", from: "#F60", to: "#FF9F1A" } },
-  { match: /oppo|oneplus|一加|realme|真我/i, brand: { key: "oppo", name: "OPPO", from: "#0B6B3A", to: "#27B36B" } },
-  { match: /vivo|iqoo/i, brand: { key: "vivo", name: "vivo", from: "#123A8C", to: "#3D7EF5" } },
-  { match: /samsung|三星|\bsm-/i, brand: { key: "samsung", name: "三星", from: "#0F1B4C", to: "#1428A0" } },
-  { match: /apple|iphone|ipad|ios/i, brand: { key: "apple", name: "iPhone", from: "#33343A", to: "#6B6C74" } },
-  { match: /meizu|魅族/i, brand: { key: "meizu", name: "魅族", from: "#0A5C8A", to: "#00A0E9" } },
-  { match: /motorola|\bmoto\b/i, brand: { key: "moto", name: "moto", from: "#1B3E6F", to: "#2E7BD6" } },
+  { match: /honor|荣耀|\bbvl\b|any-an|elp-/i, brand: { key: "honor", name: "荣耀", from: "#0B2A6B", to: "#1877F2", glyph: "honor" } },
+  { match: /huawei|华为|\bhma\b|\bhnm\b/i, brand: { key: "huawei", name: "华为", from: "#A31515", to: "#EE3F3F", glyph: "huawei" } },
+  { match: /redmi|红米/i, brand: { key: "redmi", name: "Redmi", from: "#D83A16", to: "#FF6B35", glyph: "redmi" } },
+  { match: /xiaomi|小米|poco/i, brand: { key: "xiaomi", name: "小米", from: "#F15A10", to: "#FF9F1A", glyph: "xiaomi" } },
+  { match: /oneplus|一加/i, brand: { key: "oneplus", name: "一加", from: "#A8000B", to: "#F52B38", glyph: "oneplus" } },
+  { match: /realme|真我/i, brand: { key: "realme", name: "realme", from: "#0A2A43", to: "#0078C8", glyph: "realme" } },
+  { match: /iqoo/i, brand: { key: "iqoo", name: "iQOO", from: "#E6A800", to: "#FFD52E", glyph: "iqoo", fg: "#15120A" } },
+  { match: /oppo|欧珀/i, brand: { key: "oppo", name: "OPPO", from: "#086A42", to: "#24B56F", glyph: "oppo" } },
+  { match: /vivo/i, brand: { key: "vivo", name: "vivo", from: "#1450C8", to: "#4B93FF", glyph: "vivo" } },
+  { match: /samsung|三星|\bsm-[a-z0-9]/i, brand: { key: "samsung", name: "三星", from: "#101D4B", to: "#1742B8", glyph: "samsung" } },
+  { match: /pixel|google|谷歌/i, brand: { key: "pixel", name: "Pixel", from: "#1473E6", to: "#30A46C", glyph: "pixel" } },
+  { match: /nothing( phone)?|一加.*nothing/i, brand: { key: "nothing", name: "Nothing", from: "#17171B", to: "#4B4B55", glyph: "nothing" } },
+  { match: /apple|iphone|ipad|ios/i, brand: { key: "apple", name: "iPhone", from: "#27272D", to: "#666873", glyph: "apple" } },
+  { match: /meizu|魅族/i, brand: { key: "meizu", name: "魅族", from: "#07518C", to: "#00A0E9", glyph: "meizu" } },
+  { match: /motorola|moto/i, brand: { key: "moto", name: "moto", from: "#17458F", to: "#23A9E8", glyph: "moto" } },
+  { match: /nubia|中兴|zte/i, brand: { key: "zte", name: "中兴", from: "#0D4DAB", to: "#007BFF", glyph: "zte" } },
+  { match: /tecno|传音|infinix|itel/i, brand: { key: "tecno", name: "TECNO", from: "#1B3C8C", to: "#2876E8", glyph: "tecno" } },
 ];
 
 export function brandOf(device: Pick<Device, "model" | "alias">): Brand | null {
@@ -56,16 +67,17 @@ export default function DeviceMark({
   if (brand) {
     return (
       <span
-        className="flex items-center justify-center text-white shadow-hair"
+        className="flex items-center justify-center shadow-hair"
+        title={`${brand.name} ${device.model || ""}`.trim()}
         style={{
           height: size,
           width: size,
           borderRadius: radius,
           background: `linear-gradient(135deg, ${brand.from}, ${brand.to})`,
+          color: brand.fg ?? "#ffffff",
         }}
-        title={`${brand.name} ${device.model || ""}`.trim()}
       >
-        <IconPhone size={glyph} />
+        <BrandGlyph brand={brand.glyph} size={Math.round(size * 0.7)} />
       </span>
     );
   }

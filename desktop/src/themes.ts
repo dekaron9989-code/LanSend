@@ -1,33 +1,46 @@
-export type SkinId =
-  | "violet" | "ocean" | "amber" | "graphite" | "aurora"
-  | "neon" | "pixel" | "holo" | "xuan" | "mist" | "obsidian" | "abyss" | "m3";
+export type ThemeId = "aurora" | "ember" | "celadon";
 
-export type SkinInfo = {
-  id: SkinId;
+export type ThemeInfo = {
+  id: ThemeId;
   label: string;
+  en: string;
   desc: string;
-  /** null follows the light/dark toggle; true/false is fixed like Android. */
-  dark: boolean | null;
-  swatch: [string, string];
+  effect: string;
+  dark: boolean;
+  swatch: [string, string, string?];
 };
 
-/** Palette metadata mirrors the Android LsSkin catalogue. */
-export const SKINS: SkinInfo[] = [
-  { id: "violet", label: "紫罗兰", desc: "默认紫渐变", dark: null, swatch: ["#5b5bf5", "#a78bfa"] },
-  { id: "ocean", label: "青蓝", desc: "冷静青到蓝", dark: true, swatch: ["#38bdf8", "#0ea5e9"] },
-  { id: "amber", label: "琥珀", desc: "暖调橙到金", dark: false, swatch: ["#d97706", "#f59e0b"] },
-  { id: "graphite", label: "石墨", desc: "近黑白层级", dark: true, swatch: ["#e5e5e5", "#737373"] },
-  { id: "aurora", label: "极光玻璃", desc: "浅色极光流体", dark: false, swatch: ["#3b82f6", "#22d3ee"] },
-  { id: "neon", label: "霓虹 HUD", desc: "深色雷达扫描", dark: true, swatch: ["#00e5ff", "#ff2bd6"] },
-  { id: "pixel", label: "像素电报", desc: "纸感像素邮戳", dark: false, swatch: ["#2b59c3", "#1d4ed8"] },
-  { id: "holo", label: "全息 Y2K", desc: "浅紫铬银流光", dark: false, swatch: ["#a855f7", "#ec4899"] },
-  { id: "xuan", label: "宣纸朱砂", desc: "东方宣纸印章红", dark: false, swatch: ["#b93a32", "#8c2d26"] },
-  { id: "mist", label: "雾霭柔光", desc: "柔和浅色雾灰蓝", dark: false, swatch: ["#64748b", "#94a3b8"] },
-  { id: "obsidian", label: "曜石鎏金", desc: "曜石黑配鎏金", dark: true, swatch: ["#d4af37", "#f0d078"] },
-  { id: "abyss", label: "深海荧光", desc: "深海暗调荧光青", dark: true, swatch: ["#2dd4bf", "#14b8a6"] },
-  { id: "m3", label: "雾蓝 M3", desc: "清新雾蓝留白", dark: false, swatch: ["#4f7cac", "#78a6c8"] },
+/** Three identity themes; motion and materials live in index.css, not just a different accent. */
+export const THEMES: ThemeInfo[] = [
+  {
+    id: "aurora",
+    label: "极光星穹",
+    en: "AURORA VEIL",
+    desc: "深海蓝玻璃、流动极光与星屑微光",
+    effect: "极光流体 · 星屑呼吸 · 渐变流光",
+    dark: true,
+    swatch: ["#22d3ee", "#818cf8", "#0b1630"],
+  },
+  {
+    id: "ember",
+    label: "鎏金余烬",
+    en: "GILDED EMBER",
+    desc: "曜石暖黑、琥珀金线与缓慢上升的火星",
+    effect: "金线扫光 · 余烬浮升 · 暖色辉光",
+    dark: true,
+    swatch: ["#fbbf24", "#fb7185", "#24130c"],
+  },
+  {
+    id: "celadon",
+    label: "青瓷流云",
+    en: "CELADON MIST",
+    desc: "温润瓷白、青绿烟云与半透宋瓷釉面",
+    effect: "流云漂移 · 釉面高光 · 青绿渐变",
+    dark: false,
+    swatch: ["#14b8a6", "#7dd3fc", "#f4fbf7"],
+  },
 ];
 
-export function skinInfo(id: string): SkinInfo {
-  return SKINS.find((skin) => skin.id === id) ?? SKINS[0];
+export function themeInfo(id: string | null | undefined): ThemeInfo {
+  return THEMES.find((item) => item.id === id) ?? THEMES[0];
 }

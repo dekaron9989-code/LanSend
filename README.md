@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.6**：`LanSend_1.7.6_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6) 的 Assets 中）
-- **安卓 1.10.8**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6)）
-  - `LanShare-1.10.8-arm64-v8a.apk` — 47.4 MB，绝大多数手机
-  - `LanShare-1.10.8-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
-  - `LanShare-1.10.8-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
+- **Windows 1.7.7**：`LanSend_1.7.7_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7) 的 Assets 中）
+- **安卓 1.10.9**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7)）
+  - `LanShare-1.10.9-arm64-v8a.apk` — 47.4 MB，绝大多数手机
+  - `LanShare-1.10.9-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
+  - `LanShare-1.10.9-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.6 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.6) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.8。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.7 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.7) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.9。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,23 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.6 / 安卓端 1.10.8）
+## 当前版本（桌面端 1.7.7 / 安卓端 1.10.9）
+
+### 桌面端 1.7.7 · 三套全局特效主题与交互修复
+
+- 取消桌面原先浅/深切换及 13 套安卓同款配色；重做为极光星穹、鎏金余烬、青瓷流云三套完整主题。
+- 主题不只换强调色：背景天空缓慢流动、伪层极光/火星/流云、星屑或余烬粒子、玻璃面板、响应式渐变按钮、弹窗/气泡/标题栏同步着色。
+- 点击关闭改为先隐藏，再在主线程下一轮用 Tauri hide 与 Win32 SW_HIDE 双重确认；连续 10 次 WM_CLOSE 测试进程均存活且窗口不可见。
+- 侧栏二维码与历史等宽并排，历史按钮带图标与“历史”文字；历史支持方向与图片/文档/视频/音频/压缩包/其他分类及计数。
+- 所有 HeroUI 悬浮提示改为原生 title，消除鼠标停留反复闪烁。
+- 移除桌面暂停/继续入口，仅保留发送中的取消；Android 任务中心同步移除暂停。
+- 手机设备标记新增荣耀、华为、Redmi、小米、一加、realme、OPPO、vivo、iQOO、三星、Pixel、Nothing、Apple、魅族、moto、中兴、TECNO 的本地矢量标识。
+- 已完成文件（含发送图片）继续显示预览缩略图，失败自动回退文件行；右键支持打开文件、打开位置、删除。
+
+### 安卓端 1.10.9 · 交互收敛
+
+- 任务中心取消暂停/继续按钮，保留取消与失败重试；最终 APK 树摇后体积下降。
+- 修正帮助与扫码提示：不再引导用户到已移除的旧接收设置入口；说明可扫描电脑端 LanSend 的二维码或手动输入地址。
 
 ### 安卓端 1.10.8 · 紧凑主题选择与接收页
 
@@ -101,13 +117,13 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 - 传输历史可按条移除记录（不删磁盘文件），也可一键清空已完成文件历史；文字聊天和进行中/失败任务保留。
 - 设置页加入 13 套与安卓对应的主题配色并持久化，标题栏随固定明暗主题同步。
 
-### 安卓 1.10.8 · 跨连接断点续传
+### 安卓 1.10.9 · 跨连接断点续传
 
 - 发送端解析接收端 `prepare-upload` 返回的已确认偏移，Rust 原生按偏移 seek 或跳过字节流前缀，上传只发送剩余区间；进度按完整大小计算。
 - 新设备默认发送 SHA-256，供接收端安全绑定同设备、同名、同大小、同哈希的 `.part`；显式关闭仍尊重用户设置，此时接收端会安全地完整重传。
 - 1 GiB 实测：取消后桌面保留 107,479,040 字节分片；重发日志确认 `offset=107479040`，最终 1,073,741,824 字节且源/接收 SHA-256 一致。
 
-### 安卓 1.10.8 · 无障碍语义与文件类型图标
+### 安卓 1.10.9 · 无障碍语义与文件类型图标
 
 - 全局开关行和列表入口统一暴露读屏语义：标题、说明、开关状态/当前值及可用性。
 - 任务摘要按首个文件扩展名显示图片、视频、音频、PDF、压缩包、APK、文本或 Office 类型图标。

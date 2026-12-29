@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Badge, Button, Progress, ScrollShadow, Tooltip } from "@heroui/react";
+import {Badge, Button, Progress, ScrollShadow} from "@heroui/react";
 import type { Device, Message, MsgFile, SelfView } from "../types";
 import { api, humanSize, timeLabel } from "../bridge";
 import { MenuItem, PopMenu } from "./Overlay";
@@ -43,8 +43,6 @@ type Props = {
   onOpenFile: (path: string) => void;
   onReveal: (path: string) => void;
   onDeleteFile: (messageId: string, fileId: string, name: string) => void;
-  pausedSends: Record<string, boolean>;
-  onPauseSend: (messageId: string, paused: boolean) => void;
   onCancelSend: (messageId: string) => void;
   onDropFiles: (paths: string[]) => void;
   onPasteFiles: (paths: string[]) => void;
@@ -88,8 +86,6 @@ function FileRow({
   onOpen,
   onReveal,
   onDelete,
-  paused,
-  onPause,
   onCancel,
 }: {
   file: MsgFile;
@@ -99,8 +95,6 @@ function FileRow({
   onOpen: (p: string) => void;
   onReveal: (p: string) => void;
   onDelete: () => void;
-  paused: boolean;
-  onPause: () => void;
   onCancel: () => void;
 }) {
   const sending =
@@ -175,7 +169,7 @@ function FileRow({
     if (!sending && (!done || !file.path)) return;
     e.preventDefault();
     e.stopPropagation();
-    setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 188)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - (sending ? 92 : 116))) });
+    setMenu({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - 188)), y: Math.max(8, Math.min(e.clientY, window.innerHeight - (sending ? 56 : 116))) });
   };
   const contextMenu = menu && (
     <div
@@ -187,14 +181,9 @@ function FileRow({
       style={{ left: menu.x, top: menu.y }}
     >
       {sending ? (
-        <>
-          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); onPause(); }}>
-            <IconBolt size={14} /> {paused ? "继续发送" : "暂停发送"}
-          </button>
-          <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onCancel(); }}>
-            <IconX size={14} /> 取消发送
-          </button>
-        </>
+        <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-danger hover:bg-danger/10" onClick={() => { setMenu(null); onCancel(); }}>
+          <IconX size={14} /> 取消发送
+        </button>
       ) : (
         <>
           <button type="button" role="menuitem" className="w-full h-8 px-2.5 rounded-[8px] flex items-center gap-2 text-left text-ink-soft hover:bg-raised hover:text-ink" onClick={() => { setMenu(null); open(); }}>
@@ -261,9 +250,7 @@ function FileRow({
         </span>
         <span className={`num mt-0.5 block text-[11.5px] ${meta}`}>
           {humanSize(file.size)}
-          {sending && (paused
-            ? ` · 已暂停${pct > 0 ? ` · ${pct}%` : ""}`
-            : file.transferred === 0
+          {sending && (file.transferred === 0
               ? ` · ${state === "receiving" ? "等待接收…" : "准备中…"}`
               : ` · ${pct}%${speedText ? ` · ${speedText}` : ""}${etaText ? ` · 剩 ${etaText}` : ""}`)}
           {done && " · 已完成"}
@@ -287,8 +274,7 @@ function FileRow({
       </span>
       <span className="flex items-center gap-0.5 shrink-0 opacity-0 transition-opacity duration-150 group-hover/bubble:opacity-100 focus-within:opacity-100">
         {done && (
-          <Tooltip content="打开文件">
-            <Button
+          <Button title="打开文件"
               isIconOnly
               size="sm"
               variant="light"
@@ -297,10 +283,9 @@ function FileRow({
             >
               <IconFolderOpen size={15} />
             </Button>
-          </Tooltip>
+          
         )}
-        <Tooltip content="在文件夹中显示">
-          <Button
+        <Button title="在文件夹中显示"
             isIconOnly
             size="sm"
             variant="light"
@@ -309,7 +294,7 @@ function FileRow({
           >
             <IconFolder size={15} />
           </Button>
-        </Tooltip>
+        
       </span>
       {contextMenu}
     </div>
@@ -322,8 +307,6 @@ function Bubble({
   onOpenFile,
   onReveal,
   onDeleteFile,
-  paused = false,
-  onPause,
   onCancel,
   onRetry,
 }: {
@@ -332,8 +315,6 @@ function Bubble({
   onOpenFile: (p: string) => void;
   onReveal: (p: string) => void;
   onDeleteFile: (messageId: string, fileId: string, name: string) => void;
-  paused?: boolean;
-  onPause?: () => void;
   onCancel?: () => void;
   onRetry: (messageId: string) => void;
 }) {
@@ -374,8 +355,6 @@ function Bubble({
                 onOpen={onOpenFile}
                 onReveal={onReveal}
                 onDelete={() => onDeleteFile(msg.id, f.id, f.name)}
-                paused={paused}
-                onPause={() => onPause?.()}
                 onCancel={() => onCancel?.()}
               />
             ))}
@@ -509,8 +488,6 @@ export default function Chat({
   onOpenFile,
   onReveal,
   onDeleteFile,
-  pausedSends,
-  onPauseSend,
   onCancelSend,
   onPasteFiles,
   onNotify,
@@ -533,10 +510,6 @@ export default function Chat({
   const lastState = messages[messages.length - 1]?.state;
   const activeTransfer = messages.some(
     (m) => m.kind === "file" && (m.state === "sending" || m.state === "receiving") &&
-      m.files.some((f) => f.status !== "done" && f.status !== "failed")
-  );
-  const activePaused = messages.some(
-    (m) => m.kind === "file" && m.state === "sending" && !!pausedSends[m.id] &&
       m.files.some((f) => f.status !== "done" && f.status !== "failed")
   );
   let activeSpeed = 0;
@@ -687,15 +660,14 @@ export default function Chat({
               className="num flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-accent-soft text-accent text-[11.5px] font-medium whitespace-nowrap"
             >
               <IconBolt size={13} />
-              {activePaused ? "已暂停" : activeSpeed > 1 ? `${humanSize(activeSpeed)}/s` : "测速中…"}
+              {activeSpeed > 1 ? `${humanSize(activeSpeed)}/s` : "测速中…"}
             </span>
           )}
           <span className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-raised shadow-hair text-[11.5px] text-ink-mute whitespace-nowrap">
             <IconPaperclip size={13} />
             复制文件后 Ctrl+V 直接发
           </span>
-          <Tooltip content={device.favorite ? "已信任：收到它的文件会自动接收" : "信任该设备：收到文件自动接收"}>
-            <Button
+          <Button title={device.favorite ? "已信任：收到它的文件会自动接收" : "信任该设备：收到文件自动接收"}
               isIconOnly
               size="sm"
               variant="light"
@@ -709,7 +681,7 @@ export default function Chat({
             >
               <IconStar size={16} filled={device.favorite} />
             </Button>
-          </Tooltip>
+          
           <div className="relative">
             <Button
               isIconOnly
@@ -763,8 +735,6 @@ export default function Chat({
               onOpenFile={onOpenFile}
               onReveal={onReveal}
               onDeleteFile={onDeleteFile}
-              paused={!!pausedSends[m.id]}
-              onPause={() => onPauseSend(m.id, !pausedSends[m.id])}
               onCancel={() => onCancelSend(m.id)}
               onRetry={onRetry}
             />
@@ -823,8 +793,7 @@ export default function Chat({
               }}
             />
           </div>
-          <Tooltip content="发送">
-            <Button
+          <Button title="发送"
               isIconOnly
               radius="full"
               className={[
@@ -836,7 +805,7 @@ export default function Chat({
             >
               <IconSend size={17} />
             </Button>
-          </Tooltip>
+          
         </div>
         <div className="flex items-center justify-between mt-1.5 px-1">
           <span className="num text-[11px] text-ink-mute">

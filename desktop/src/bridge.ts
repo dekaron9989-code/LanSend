@@ -40,7 +40,6 @@ export const api = {
       pin: pin ?? null,
       existingMessageId: existingMessageId ?? null,
     }),
-  pauseSend: (messageId: string, paused: boolean) => call<boolean>("cmd_pause_send", { messageId, paused }),
   cancelSend: (messageId: string) => call<void>("cmd_cancel_send", { messageId }),
   answer: (requestId: string, accept: boolean) => call<void>("cmd_answer_request", { requestId, accept }),
   connect: (input: string) => call<Device>("cmd_connect", { input }),

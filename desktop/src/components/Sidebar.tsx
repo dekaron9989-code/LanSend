@@ -1,4 +1,4 @@
-import { Button, ScrollShadow, Tooltip } from "@heroui/react";
+import {Button, ScrollShadow} from "@heroui/react";
 import { useEffect, useState } from "react";
 import type { Device, Message, SelfView } from "../types";
 import { humanSize, timeLabel } from "../bridge";
@@ -6,12 +6,10 @@ import DeviceMark, { brandOf } from "./DeviceMark";
 import {
   IconHistory,
   IconLink,
-  IconMoon,
   IconQr,
   IconRefresh,
   IconSearch,
   IconSettings,
-  IconSun,
   IconTrash,
   IconWifi,
 } from "../Icons";
@@ -21,7 +19,6 @@ type Props = {
   devices: Device[];
   selected: string | null;
   messages: Record<string, Message[]>;
-  theme: "light" | "dark";
   onSelect: (id: string) => void;
   onConnect: () => void;
   onQR: () => void;
@@ -29,7 +26,6 @@ type Props = {
   onHistory: () => void;
   onSettings: () => void;
   onRefresh: () => void;
-  onToggleTheme: () => void;
   onClearChat: (deviceId: string) => void;
   onRemoveDevice: (deviceId: string) => void;
 };
@@ -149,7 +145,6 @@ export default function Sidebar({
   devices,
   selected,
   messages,
-  theme,
   onSelect,
   onConnect,
   onQR,
@@ -157,7 +152,6 @@ export default function Sidebar({
   onHistory,
   onSettings,
   onRefresh,
-  onToggleTheme,
   onClearChat,
   onRemoveDevice,
 }: Props) {
@@ -198,19 +192,7 @@ export default function Sidebar({
             </span>
           </div>
         </div>
-        <Tooltip content={theme === "dark" ? "切换到浅色" : "切换到深色"}>
-          <Button
-            isIconOnly
-            size="sm"
-            variant="light"
-            className="text-ink-mute hover:text-ink min-w-0 w-8 h-8 rounded-full hover:bg-raised"
-            onPress={onToggleTheme}
-          >
-            {theme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
-          </Button>
-        </Tooltip>
-        <Tooltip content="设置">
-          <Button
+        <Button title="设置"
             isIconOnly
             size="sm"
             variant="light"
@@ -219,7 +201,7 @@ export default function Sidebar({
           >
             <IconSettings size={16} />
           </Button>
-        </Tooltip>
+        
       </div>
 
       {/* 分组标题 */}
@@ -228,8 +210,7 @@ export default function Sidebar({
           附近设备
           <span className="ml-1.5 num text-ink-mute/70">{onlineCount}</span>
         </span>
-        <Tooltip content="扫描设备（可跨网段）">
-          <Button
+        <Button title="扫描设备（可跨网段）"
             isIconOnly
             size="sm"
             variant="light"
@@ -238,9 +219,8 @@ export default function Sidebar({
           >
             <IconSearch size={15} />
           </Button>
-        </Tooltip>
-        <Tooltip content="重新搜索设备">
-          <Button
+        
+        <Button title="重新搜索设备"
             isIconOnly
             size="sm"
             variant="light"
@@ -249,7 +229,7 @@ export default function Sidebar({
           >
             <IconRefresh size={15} />
           </Button>
-        </Tooltip>
+        
       </div>
 
       <ScrollShadow className="flex-1 px-2 overflow-y-auto">
@@ -332,18 +312,19 @@ export default function Sidebar({
         >
           二维码
         </Button>
-        <Tooltip content="传输历史">
-          <Button
-            size="sm"
-            radius="md"
-            isIconOnly
-            variant="flat"
-            className="h-9 w-9 min-w-0 bg-surface text-ink-soft shadow-hair data-[hover=true]:bg-raised data-[hover=true]:text-accent"
-            onPress={onHistory}
-          >
-            <IconHistory size={15} />
-          </Button>
-        </Tooltip>
+        <Button
+          title="传输历史"
+          aria-label="传输历史"
+          size="sm"
+          radius="md"
+          variant="flat"
+          className="flex-1 h-9 min-w-0 text-[12.5px] bg-surface text-ink-soft shadow-hair data-[hover=true]:bg-raised data-[hover=true]:text-accent"
+          startContent={<IconHistory size={13} />}
+          onPress={onHistory}
+        >
+          历史
+        </Button>
+        
       </div>
     </aside>
     {menu && (

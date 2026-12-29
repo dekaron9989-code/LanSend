@@ -442,7 +442,7 @@ class _LsQrScanPageState extends State<LsQrScanPage> with WidgetsBindingObserver
                         borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 14),
                       ),
                       child: Text(
-                        '在对方的 LanShare 里打开「接收 → 接收设置与二维码」\n或首页地址栏旁的二维码，对准它即可',
+              '请对方在电脑端 LanSend 的连接页面显示二维码\n或改为手动输入对方的 IP 与端口',
                         textAlign: TextAlign.center,
                         style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.5),
                       ),

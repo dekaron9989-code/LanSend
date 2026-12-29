@@ -67,92 +67,226 @@
   --scroll-thumb-hover: rgba(255, 255, 255, 0.24);
 }
 
-/* Android palette companions. Fixed-light/dark skins apply regardless of the
-   base .light/.dark class; `violet` intentionally leaves the original tokens. */
-[data-skin="ocean"] {
-  --canvas:#071521; --surface:#0c2233; --raised:#11304a; --field:#0e283d;
-  --line:rgba(111,210,255,.16); --line-strong:rgba(111,210,255,.28);
-  --ink:#e6f7ff; --ink-2:#9fd0e6; --ink-3:#5f97ae;
-  --accent:#38bdf8; --accent-2:#0ea5e9; --accent-soft:rgba(56,189,248,.15); --accent-fg:#041822;
-  --warning-fg:#fbbf24; --shadow-glow:0 10px 26px -12px rgba(56,189,248,.55);
+/* ============================================================ desktop themes
+   Three complete atmospheres replace the old light/dark + palette catalogue.
+   Tokens style every component; pseudo-layers animate behind the app shell
+   so menus, modals, bubbles and inputs inherit one consistent material. */
+
+[data-theme="aurora"] {
+  --canvas:#060b1b; --surface:rgba(13,26,51,.70); --raised:rgba(27,46,82,.58); --field:rgba(8,19,40,.74);
+  --line:rgba(125,211,252,.16); --line-strong:rgba(125,211,252,.30);
+  --ink:#eaf5ff; --ink-2:#aac6e2; --ink-3:#7695b5;
+  --accent:#22d3ee; --accent-2:#a78bfa; --accent-soft:rgba(34,211,238,.14); --accent-fg:#fcfeff;
+  --scrim:rgba(2,7,22,.72); --warning-fg:#fde68a;
+  --shadow-hair:0 0 0 1px rgba(125,211,252,.11);
+  --shadow-card:0 1px 2px rgba(0,0,0,.32),0 18px 44px -26px rgba(0,0,0,.8);
+  --shadow-float:0 32px 90px -30px rgba(0,0,0,.9),0 0 0 1px rgba(125,211,252,.16);
+  --shadow-glow:0 12px 34px -14px rgba(34,211,238,.62);
+  --shadow-hi:inset 0 1px 0 rgba(255,255,255,.10);
+  --scroll-thumb:rgba(125,211,252,.24); --scroll-thumb-hover:rgba(125,211,252,.44);
 }
-[data-skin="amber"] {
-  --canvas:#fff7ed; --surface:#fffbeb; --raised:#ffedd5; --field:#fffdf5;
-  --line:rgba(180,83,9,.14); --line-strong:rgba(180,83,9,.24);
-  --ink:#431407; --ink-2:#7c2d12; --ink-3:#9a6042;
-  --accent:#d97706; --accent-2:#f59e0b; --accent-soft:rgba(245,158,11,.16); --accent-fg:#ffffff;
-  --shadow-glow:0 10px 26px -12px rgba(217,119,6,.5);
+[data-theme="ember"] {
+  --canvas:#100908; --surface:rgba(30,20,15,.74); --raised:rgba(58,36,23,.58); --field:rgba(26,16,12,.78);
+  --line:rgba(251,191,36,.16); --line-strong:rgba(251,191,36,.32);
+  --ink:#fbefdf; --ink-2:#d8c0a4; --ink-3:#a3846b;
+  --accent:#f6b545; --accent-2:#ff6b6b; --accent-soft:rgba(246,181,69,.13); --accent-fg:#261407;
+  --scrim:rgba(11,5,3,.74); --warning-fg:#fde68a;
+  --shadow-hair:0 0 0 1px rgba(251,191,36,.12);
+  --shadow-card:0 1px 2px rgba(0,0,0,.35),0 20px 48px -28px rgba(0,0,0,.85);
+  --shadow-float:0 32px 90px -30px rgba(0,0,0,.92),0 0 0 1px rgba(251,191,36,.16);
+  --shadow-glow:0 12px 34px -14px rgba(246,181,69,.55);
+  --shadow-hi:inset 0 1px 0 rgba(255,241,214,.10);
+  --scroll-thumb:rgba(246,181,69,.25); --scroll-thumb-hover:rgba(246,181,69,.46);
 }
-[data-skin="graphite"] {
-  --canvas:#101010; --surface:#181818; --raised:#222222; --field:#1d1d1d;
-  --line:rgba(255,255,255,.1); --line-strong:rgba(255,255,255,.2);
-  --ink:#f5f5f5; --ink-2:#c7c7c7; --ink-3:#8b8b8b;
-  --accent:#fafafa; --accent-2:#d4d4d4; --accent-soft:rgba(255,255,255,.1); --accent-fg:#111111;
-  --warning-fg:#fbbf24; --shadow-glow:0 10px 26px -14px rgba(255,255,255,.24);
+[data-theme="celadon"] {
+  --canvas:#edf7f2; --surface:rgba(255,255,255,.72); --raised:rgba(228,244,236,.68); --field:rgba(255,255,255,.82);
+  --line:rgba(15,118,110,.14); --line-strong:rgba(15,118,110,.26);
+  --ink:#123d36; --ink-2:#426e66; --ink-3:#72968e;
+  --accent:#0d9488; --accent-2:#3b82f6; --accent-soft:rgba(13,148,136,.11); --accent-fg:#ffffff;
+  --scrim:rgba(16,53,46,.34); --warning-fg:#b45309;
+  --shadow-hair:0 0 0 1px rgba(15,118,110,.09);
+  --shadow-card:0 1px 2px rgba(15,90,78,.05),0 14px 36px -22px rgba(15,90,78,.24);
+  --shadow-float:0 30px 80px -28px rgba(15,90,78,.28),0 0 0 1px rgba(15,118,110,.12);
+  --shadow-glow:0 12px 32px -14px rgba(13,148,136,.48);
+  --shadow-hi:inset 0 1px 0 rgba(255,255,255,.82);
+  --scroll-thumb:rgba(13,148,136,.24); --scroll-thumb-hover:rgba(13,148,136,.44);
 }
-[data-skin="aurora"] {
-  --canvas:#eef8ff; --surface:#f8fcff; --raised:#e5f4ff; --field:#ffffff;
-  --line:rgba(59,130,246,.14); --line-strong:rgba(59,130,246,.25);
-  --ink:#102a43; --ink-2:#486581; --ink-3:#7895b1;
-  --accent:#3b82f6; --accent-2:#22d3ee; --accent-soft:rgba(59,130,246,.12); --accent-fg:#ffffff;
-  --shadow-glow:0 10px 28px -12px rgba(34,211,238,.55);
+
+html { background: var(--canvas); color-scheme: light; }
+html.dark { color-scheme: dark; }
+.app-shell {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(ellipse at 12% -8%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 46%),
+    radial-gradient(ellipse at 94% 18%, color-mix(in srgb, var(--accent-2) 13%, transparent), transparent 48%),
+    linear-gradient(160deg, var(--canvas) 12%, color-mix(in srgb, var(--canvas) 86%, var(--surface)) 55%, var(--canvas));
+  background-size: 140% 140%, 130% 130%, 100% 100%;
+  animation: theme-sky-drift 22s ease-in-out infinite alternate;
 }
-[data-skin="neon"] {
-  --canvas:#05070d; --surface:#0a1020; --raised:#10192e; --field:#0b1428;
-  --line:rgba(0,229,255,.18); --line-strong:rgba(255,43,214,.34);
-  --ink:#dffcff; --ink-2:#8bd8e6; --ink-3:#5a8b9e;
-  --accent:#00e5ff; --accent-2:#ff2bd6; --accent-soft:rgba(0,229,255,.12); --accent-fg:#021014;
-  --warning-fg:#f9f871; --shadow-glow:0 0 28px -8px rgba(0,229,255,.65);
+.app-shell::before,
+.app-shell::after {
+  content: "";
+  position: absolute;
+  inset: -28%;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform, opacity;
 }
-[data-skin="pixel"] {
-  --canvas:#f4ecd8; --surface:#fffaf0; --raised:#eee3c8; --field:#fffdf6;
-  --line:rgba(45,36,24,.2); --line-strong:rgba(45,36,24,.48);
-  --ink:#2d2418; --ink-2:#564936; --ink-3:#7d705c;
-  --accent:#2b59c3; --accent-2:#1d4ed8; --accent-soft:rgba(43,89,195,.12); --accent-fg:#ffffff;
-  --shadow-hair:2px 2px 0 rgba(45,36,24,.22); --shadow-card:4px 4px 0 rgba(45,36,24,.16);
-  --shadow-glow:4px 4px 0 rgba(45,36,24,.32);
+[data-theme="aurora"] .app-shell::before {
+  inset: -36% -22%;
+  background:
+    radial-gradient(ellipse 36% 23% at 28% 42%, rgba(34,211,238,.26), transparent 72%),
+    radial-gradient(ellipse 32% 20% at 66% 28%, rgba(129,140,248,.25), transparent 72%),
+    radial-gradient(ellipse 28% 28% at 55% 68%, rgba(45,212,191,.13), transparent 72%);
+  filter: blur(34px) saturate(125%);
+  animation: aurora-veil 17s ease-in-out infinite alternate;
 }
-[data-skin="holo"] {
-  --canvas:#f7f1ff; --surface:#fffdff; --raised:#f1e6ff; --field:#ffffff;
-  --line:rgba(168,85,247,.18); --line-strong:rgba(168,85,247,.34);
-  --ink:#2a1745; --ink-2:#63507e; --ink-3:#927fae;
-  --accent:#a855f7; --accent-2:#ec4899; --accent-soft:rgba(168,85,247,.12); --accent-fg:#ffffff;
-  --shadow-glow:0 12px 30px -12px rgba(236,72,153,.48);
+[data-theme="aurora"] .app-shell::after {
+  opacity: .56;
+  background-image:
+    radial-gradient(circle at 18% 26%, rgba(224,242,254,.9) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 72% 61%, rgba(165,243,252,.72) 0 1.2px, transparent 2px),
+    radial-gradient(circle at 43% 84%, rgba(196,181,253,.75) 0 1px, transparent 1.8px);
+  background-size: 137px 149px, 211px 197px, 173px 181px;
+  animation: star-twinkle 5.5s ease-in-out infinite alternate;
 }
-[data-skin="xuan"] {
-  --canvas:#f4efe4; --surface:#fffaf0; --raised:#ebe1cf; --field:#fffdf5;
-  --line:rgba(120,83,55,.16); --line-strong:rgba(120,83,55,.3);
-  --ink:#2d241b; --ink-2:#685a4b; --ink-3:#938574;
-  --accent:#b93a32; --accent-2:#8c2d26; --accent-soft:rgba(185,58,50,.1); --accent-fg:#ffffff;
-  --shadow-glow:0 10px 26px -14px rgba(185,58,50,.42);
+[data-theme="ember"] .app-shell::before {
+  background:
+    radial-gradient(circle at 16% 24%, rgba(251,146,60,.24), transparent 36%),
+    radial-gradient(circle at 84% 62%, rgba(244,63,94,.15), transparent 42%),
+    radial-gradient(circle at 48% 92%, rgba(245,158,11,.17), transparent 38%);
+  filter: blur(38px) saturate(130%);
+  animation: ember-breathe 15s ease-in-out infinite alternate;
 }
-[data-skin="mist"] {
-  --canvas:#f1f5f8; --surface:#fbfdfe; --raised:#e9f0f4; --field:#ffffff;
-  --line:rgba(71,95,112,.13); --line-strong:rgba(71,95,112,.24);
-  --ink:#263746; --ink-2:#587082; --ink-3:#8a9ca9;
-  --accent:#64748b; --accent-2:#94a3b8; --accent-soft:rgba(100,116,139,.12); --accent-fg:#ffffff;
-  --shadow-glow:0 10px 24px -14px rgba(100,116,139,.4);
+[data-theme="ember"] .app-shell::after {
+  opacity: .62;
+  background-image:
+    radial-gradient(circle at 22% 78%, #fcd34d 0 1.2px, transparent 2px),
+    radial-gradient(circle at 68% 32%, #fb923c 0 1px, transparent 1.8px),
+    radial-gradient(circle at 84% 66%, #fde68a 0 .9px, transparent 1.7px),
+    radial-gradient(circle at 43% 18%, #f87171 0 1px, transparent 1.8px);
+  background-size: 173px 227px, 229px 283px, 151px 251px, 277px 311px;
+  animation: ember-rise 24s linear infinite;
 }
-[data-skin="obsidian"] {
-  --canvas:#0a0a0c; --surface:#121216; --raised:#1b1a1d; --field:#161518;
-  --line:rgba(212,175,55,.15); --line-strong:rgba(212,175,55,.34);
-  --ink:#f4ecd8; --ink-2:#cbbf9d; --ink-3:#8f8163;
-  --accent:#d4af37; --accent-2:#f0d078; --accent-soft:rgba(212,175,55,.13); --accent-fg:#1b1404;
-  --warning-fg:#fbbf24; --shadow-glow:0 12px 30px -14px rgba(212,175,55,.45);
+[data-theme="celadon"] .app-shell {
+  background-image:
+    radial-gradient(ellipse at 8% 0%, rgba(94,234,212,.28), transparent 44%),
+    radial-gradient(ellipse at 96% 18%, rgba(125,211,252,.27), transparent 48%),
+    radial-gradient(ellipse at 58% 100%, rgba(187,247,208,.42), transparent 48%),
+    linear-gradient(150deg, #eef9f4 0%, #e4f5ef 47%, #eef7fb 100%);
 }
-[data-skin="abyss"] {
-  --canvas:#041313; --surface:#07201f; --raised:#0b2b29; --field:#092625;
-  --line:rgba(45,212,191,.16); --line-strong:rgba(45,212,191,.32);
-  --ink:#dcfff7; --ink-2:#91dccc; --ink-3:#568f84;
-  --accent:#2dd4bf; --accent-2:#14b8a6; --accent-soft:rgba(45,212,191,.13); --accent-fg:#021a17;
-  --warning-fg:#fbbf24; --shadow-glow:0 0 28px -10px rgba(45,212,191,.5);
+[data-theme="celadon"] .app-shell::before {
+  background:
+    radial-gradient(ellipse 48% 30% at 22% 35%, rgba(255,255,255,.86), transparent 72%),
+    radial-gradient(ellipse 42% 28% at 76% 62%, rgba(153,246,228,.45), transparent 74%),
+    radial-gradient(ellipse 38% 26% at 48% 82%, rgba(191,219,254,.48), transparent 75%);
+  filter: blur(32px);
+  animation: celadon-cloud 26s ease-in-out infinite alternate;
 }
-[data-skin="m3"] {
-  --canvas:#f3f7fb; --surface:#fbfdff; --raised:#e8f1f8; --field:#ffffff;
-  --line:rgba(68,104,130,.13); --line-strong:rgba(68,104,130,.26);
-  --ink:#183247; --ink-2:#48677d; --ink-3:#7f9aad;
-  --accent:#4f7cac; --accent-2:#78a6c8; --accent-soft:rgba(79,124,172,.12); --accent-fg:#ffffff;
-  --shadow-glow:0 10px 26px -14px rgba(79,124,172,.42);
+[data-theme="celadon"] .app-shell::after {
+  opacity: .38;
+  background-image: repeating-linear-gradient(112deg, transparent 0 78px, rgba(255,255,255,.36) 110px, transparent 146px);
+  background-size: 280px 280px;
+  animation: celadon-sheen 30s linear infinite;
+}
+
+/* Translucent, theme-aware surfaces. Strong blur is limited to real panels and
+   floating cards, not a full-screen per-frame blur of the chat list. */
+.side-panel {
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  border-right-color: var(--line);
+}
+.chat-panel { background: color-mix(in srgb, var(--surface) 42%, transparent); }
+.bar {
+  background: color-mix(in srgb, var(--canvas) 76%, var(--surface));
+  border-color: var(--line);
+}
+[data-theme] .bg-surface,
+[data-theme] .bg-raised,
+[data-theme] .side-panel,
+[data-theme] .bar,
+[data-theme] .ovl-card {
+  -webkit-backdrop-filter: blur(18px) saturate(128%);
+  backdrop-filter: blur(18px) saturate(128%);
+}
+[data-theme="celadon"] .bg-surface { background-color: rgba(255,255,255,.74); }
+[data-theme="celadon"] .bg-raised { background-color: rgba(230,245,238,.72); }
+[data-theme="ember"] .grad {
+  background-image: linear-gradient(118deg, #b45309 0%, #f6b545 28%, #ff8f6b 58%, #d97706 100%);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 8s ease-in-out infinite alternate;
+}
+[data-theme="ember"] .grad-text {
+  background-image: linear-gradient(118deg, #fbbf24, #ff8f6b, #fde68a, #f59e0b);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 7s ease-in-out infinite alternate;
+}
+[data-theme="aurora"] .grad {
+  background-image: linear-gradient(125deg, #0891b2 0%, #22d3ee 25%, #818cf8 56%, #c084fc 82%, #38bdf8 100%);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 7s ease-in-out infinite alternate;
+}
+[data-theme="aurora"] .grad-text {
+  background-image: linear-gradient(120deg, #67e8f9, #a5b4fc, #f0abfc, #7dd3fc);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 6s ease-in-out infinite alternate;
+}
+[data-theme="celadon"] .grad {
+  background-image: linear-gradient(118deg, #0f766e 0%, #14b8a6 35%, #38bdf8 70%, #0d9488 100%);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 9s ease-in-out infinite alternate;
+}
+[data-theme="celadon"] .grad-text {
+  background-image: linear-gradient(120deg, #0f766e, #14b8a6, #0ea5e9, #059669);
+  background-size: 240% 240%;
+  animation: theme-gradient-flow 8s ease-in-out infinite alternate;
+}
+.ovl-card {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border-color: var(--line-strong);
+}
+.in-bubble {
+  background: color-mix(in srgb, var(--surface) 80%, var(--canvas));
+}
+[data-theme="celadon"] .in-bubble { background: rgba(255,255,255,.80); }
+[data-theme="ember"] .in-bubble { background: rgba(42,28,20,.76); }
+[data-theme="aurora"] .in-bubble { background: rgba(18,35,66,.70); }
+[data-theme] ::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+
+@keyframes theme-sky-drift {
+  from { background-position: 0% 0%, 100% 0%, 0 0; }
+  to { background-position: 18% 12%, 78% 26%, 0 0; }
+}
+@keyframes theme-gradient-flow {
+  from { background-position: 0% 35%; }
+  to { background-position: 100% 65%; }
+}
+@keyframes aurora-veil {
+  0% { transform: translate3d(-5%, -3%, 0) rotate(-5deg) scale(1); opacity: .72; }
+  50% { opacity: 1; }
+  100% { transform: translate3d(6%, 4%, 0) rotate(5deg) scale(1.08); opacity: .78; }
+}
+@keyframes star-twinkle { from { opacity: .34; } to { opacity: .72; } }
+@keyframes ember-breathe {
+  from { transform: translate3d(-2%, 1%, 0) scale(1); opacity: .72; }
+  to { transform: translate3d(3%, -3%, 0) scale(1.08); opacity: 1; }
+}
+@keyframes ember-rise {
+  from { transform: translate3d(0, 7%, 0); }
+  to { transform: translate3d(-2%, -9%, 0); }
+}
+@keyframes celadon-cloud {
+  from { transform: translate3d(-4%, -2%, 0) rotate(-3deg) scale(1); }
+  to { transform: translate3d(5%, 3%, 0) rotate(3deg) scale(1.07); }
+}
+@keyframes celadon-sheen {
+  from { transform: translate3d(-4%, 0, 0); }
+  to { transform: translate3d(4%, -3%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell, .app-shell::before, .app-shell::after, [data-theme] .grad, [data-theme] .grad-text { animation: none !important; }
 }
 
 /* ------------------------------------------------------------------ base */
