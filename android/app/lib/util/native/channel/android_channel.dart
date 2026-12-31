@@ -60,6 +60,21 @@ Future<String?> getDownloadsDirectoryAndroid() async {
   }
 }
 
+/// Returns the bytes usable by this app on the filesystem containing [path].
+///
+/// Only real directory paths are supported. Missing plugins, SAF/content URIs
+/// and inaccessible locations return null so the caller can fail open.
+Future<int?> getAvailableStorageBytesAndroid({required String path}) async {
+  try {
+    return await _methodChannel.invokeMethod<int>('getAvailableStorageBytes', {'path': path});
+  } on MissingPluginException {
+    return null;
+  } on PlatformException catch (e) {
+    _logger.warning('Could not read available storage for $path', e);
+    return null;
+  }
+}
+
 Future<bool> getSystemAnimationsStatusAndroid() async {
   return await _methodChannel.invokeMethod('isAnimationsEnabled') ?? true;
 }

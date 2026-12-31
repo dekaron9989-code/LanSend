@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/chat_store.dart';
 import 'package:localsend_app/linsend/ls_receive_card.dart';
+import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+import 'package:localsend_app/linsend/storage_preflight.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/pages/receive_page.dart';
@@ -21,6 +23,7 @@ import 'package:localsend_app/provider/receive_history_provider.dart';
 import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -46,6 +49,7 @@ final _logger = Logger('ReceiveController');
 /// the events handled here.
 class ReceiveController {
   final ServerUtils server;
+  bool _checkingReceiveSpace = false;
 
   ReceiveController(this.server);
 
@@ -351,17 +355,19 @@ class ReceiveController {
     // 会话里先放一条「正在接收」的文件消息：进度条在会话页实时刷新，传完原地变已完成
     final uploadSender = receiveState.sender;
     if (uploadSender.fingerprint.isNotEmpty) {
-      unawaited(_putIncomingChatMessage(
-        fingerprint: uploadSender.fingerprint,
-        alias: receiveState.senderAlias,
-        model: uploadSender.deviceModel,
-        sessionId: event.sessionId,
-        fileId: fileId,
-        fileName: receivingFile.desiredName ?? receivingFile.file.fileName,
-        fileSize: receivingFile.file.size,
-        status: ChatMessageStatus.sending,
-        markUnread: true,
-      ));
+      unawaited(
+        _putIncomingChatMessage(
+          fingerprint: uploadSender.fingerprint,
+          alias: receiveState.senderAlias,
+          model: uploadSender.deviceModel,
+          sessionId: event.sessionId,
+          fileId: fileId,
+          fileName: receivingFile.desiredName ?? receivingFile.file.fileName,
+          fileSize: receivingFile.file.size,
+          status: ChatMessageStatus.sending,
+          markUnread: true,
+        ),
+      );
     }
     if (receiveState.startTime == null || receiveState.status != SessionStatus.sending) {
       server.setState(
@@ -508,16 +514,18 @@ class ReceiveController {
       );
       final failedSender = receiveState.sender.fingerprint;
       if (failedSender.isNotEmpty) {
-        unawaited(_putIncomingChatMessage(
-          fingerprint: failedSender,
-          alias: receiveState.senderAlias,
-          model: receiveState.sender.deviceModel,
-          sessionId: event.sessionId,
-          fileId: fileId,
-          fileName: receivingFile.desiredName!,
-          fileSize: receivingFile.file.size,
-          status: ChatMessageStatus.failed,
-        ));
+        unawaited(
+          _putIncomingChatMessage(
+            fingerprint: failedSender,
+            alias: receiveState.senderAlias,
+            model: receiveState.sender.deviceModel,
+            sessionId: event.sessionId,
+            fileId: fileId,
+            fileName: receivingFile.desiredName!,
+            fileSize: receivingFile.file.size,
+            status: ChatMessageStatus.failed,
+          ),
+        );
       }
     }
 
@@ -660,6 +668,31 @@ class ReceiveController {
       return;
     }
 
+    if (_checkingReceiveSpace) {
+      return;
+    }
+    _checkingReceiveSpace = true;
+    try {
+      final shortfall = await _receiveStorageShortfall(session, fileNameMap);
+      if (shortfall != null) {
+        final current = server.getStateOrNull()?.session;
+        if (current?.sessionId == session.sessionId && current?.status == SessionStatus.waiting) {
+          _showStorageRefusal(shortfall);
+          cancelSession();
+        }
+        return;
+      }
+    } finally {
+      _checkingReceiveSpace = false;
+    }
+
+    // A sender can cancel while StatFs is running. Never start writing into a
+    // stale session or resurrect a request the receiver already closed.
+    final current = server.getStateOrNull()?.session;
+    if (current == null || current.sessionId != session.sessionId || current.status != SessionStatus.waiting) {
+      return;
+    }
+
     server.setState(
       (oldState) {
         final receiveState = oldState!.session!;
@@ -725,6 +758,31 @@ class ReceiveController {
     server.ref
         .redux(parentIsolateProvider)
         .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, fileNameMap)));
+  }
+
+  Future<StorageShortfall?> _receiveStorageShortfall(ReceiveSessionState session, Map<String, String> fileNameMap) async {
+    if (!checkPlatform([TargetPlatform.android])) return null;
+    // Gallery imports are written to the cache first. Ordinary deliveries use
+    // the chosen directory. A SAF document URI is not a filesystem path: the
+    // native probe returns null and the existing write-error path still applies.
+    final target = session.saveToGallery ? session.cacheDirectory : session.destinationDirectory;
+    final available = await getAvailableStorageBytesAndroid(path: target);
+    final required = selectedTransferBytes(
+      session.files.values.map((entry) => (id: entry.file.id, size: entry.file.size)),
+      fileNameMap.keys.toSet(),
+    );
+    return storageShortfall(requiredBytes: required, availableBytes: available);
+  }
+
+  void _showStorageRefusal(StorageShortfall shortfall) {
+    final message =
+        '存储空间不足：需要 ${_storageSize(shortfall.requiredBytes)}，可用 ${_storageSize(shortfall.availableBytes)}。'
+        '未开始接收，请清理空间或减少所选文件后重试。';
+    _logger.warning(message);
+    final context = Routerino.navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      showLsToast(context, message, error: true);
+    }
   }
 
   HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap) {
@@ -863,4 +921,15 @@ extension on ReceiveSessionState {
         ),
     );
   }
+}
+
+String _storageSize(int bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${unit == 0 ? value.toInt() : value.toStringAsFixed(value >= 10 ? 1 : 2)} ${units[unit]}';
 }

@@ -12,6 +12,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -175,6 +176,23 @@ class MainActivity : FlutterActivity() {
 
                 "getDownloadsDirectory" -> {
                     result.success(getDownloadsDirectory())
+                }
+
+                // Read-only free-space probe for a real filesystem directory.
+                // SAF/content URIs are deliberately not guessed: Dart falls back
+                // to the normal upload error path when this returns null.
+                "getAvailableStorageBytes" -> {
+                    val path = call.argument<String>("path")
+                    val available = if (path.isNullOrBlank()) {
+                        null
+                    } else {
+                        try {
+                            StatFs(path).availableBytes
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    result.success(available)
                 }
 
                 "requestLocalNetworkPermission" -> {

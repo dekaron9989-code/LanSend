@@ -4,4 +4,11 @@
 /// files at startup without starting a server or loading Rust.
 library;
 
-export 'src/task/server/transfer_staging.dart' show TransferStagingReport, cleanupTransferStaging;
+export 'src/task/server/transfer_staging.dart'
+    show
+        TransferStagingEntry,
+        TransferStagingPurgeResult,
+        TransferStagingReport,
+        cleanupTransferStaging,
+        deleteTransferStagingEntries,
+        inspectTransferStaging;

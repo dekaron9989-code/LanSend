@@ -88,6 +88,157 @@ class TransferStagingReport {
 
 final _stagingEntryPattern = RegExp(r'^\.ls-[a-z0-9]+-[a-z0-9]+\.(part|meta)$');
 
+/// An app-owned, paired staging file that has not been published yet.
+///
+/// Only files with our token name, a regular partial file and a valid version 1
+/// marker are returned. Unmarked files are never presented as transfer records.
+class TransferStagingEntry {
+  final String key;
+  final String finalName;
+  final String partPath;
+  final String markerPath;
+  final int size;
+  final int createdAt;
+  final int modifiedAt;
+
+  const TransferStagingEntry({
+    required this.key,
+    required this.finalName,
+    required this.partPath,
+    required this.markerPath,
+    required this.size,
+    required this.createdAt,
+    required this.modifiedAt,
+  });
+}
+
+class TransferStagingPurgeResult {
+  final int removedEntries;
+  final int removedDataFiles;
+  final int freedBytes;
+  final int remainingEntries;
+  final int remainingBytes;
+
+  const TransferStagingPurgeResult({
+    required this.removedEntries,
+    required this.removedDataFiles,
+    required this.freedBytes,
+    required this.remainingEntries,
+    required this.remainingBytes,
+  });
+}
+
+Future<TransferStagingEntry?> _readStagingEntry(File part, File marker, String key) async {
+  try {
+    if (await marker.length() > 16 * 1024) return null;
+    final markerJson = jsonDecode(await marker.readAsString());
+    if (markerJson is! Map<String, dynamic> || markerJson['version'] != _stagingVersion) return null;
+    final rawName = markerJson['finalName'];
+    if (rawName is! String || rawName.isEmpty || rawName.length > 255) return null;
+    if (p.basename(rawName) != rawName || rawName.contains('\\') || rawName == '.' || rawName == '..') return null;
+    final created = markerJson['createdAt'];
+    final modified = await part.lastModified();
+    return TransferStagingEntry(
+      key: key,
+      finalName: rawName,
+      partPath: part.path,
+      markerPath: marker.path,
+      size: await part.length(),
+      createdAt: created is num && created > 0 ? created.toInt() : modified.millisecondsSinceEpoch,
+      modifiedAt: modified.millisecondsSinceEpoch,
+    );
+  } on FileSystemException catch (e) {
+    _logger.warning('Could not inspect transfer staging entry $key', e);
+    return null;
+  } on FormatException catch (e) {
+    _logger.warning('Ignoring invalid transfer staging marker $key', e);
+    return null;
+  }
+}
+
+/// Lists unfinished app-owned sends by reading only its dedicated staging dirs.
+///
+/// This does not modify files and does not touch unrelated Temporary files.
+/// A missing or invalid marker is deliberately omitted: the marker is the
+/// ownership and display-name evidence, not its filename alone.
+Future<List<TransferStagingEntry>> inspectTransferStaging({
+  required Iterable<String> roots,
+}) async {
+  final entries = <TransferStagingEntry>[];
+  final seen = <String>{};
+  for (final root in roots) {
+    final directoryPath = p.join(root, transferStagingDirectoryName);
+    if (!seen.add(p.canonicalize(directoryPath))) continue;
+    if (await FileSystemEntity.type(directoryPath, followLinks: false) != FileSystemEntityType.directory) continue;
+    final parts = <String, File>{};
+    final markers = <String, File>{};
+    try {
+      await for (final entity in Directory(directoryPath).list(followLinks: false)) {
+        if (entity is! File) continue;
+        final match = _stagingEntryPattern.firstMatch(p.basename(entity.path));
+        if (match == null) continue;
+        final key = entity.path.substring(0, entity.path.length - 5);
+        (match.group(1) == 'part' ? parts : markers)[key] = entity;
+      }
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not list transfer staging in $directoryPath', e);
+      continue;
+    }
+    for (final entry in parts.entries) {
+      final marker = markers[entry.key];
+      if (marker == null) continue;
+      final inspected = await _readStagingEntry(entry.value, marker, entry.key);
+      if (inspected != null) entries.add(inspected);
+    }
+  }
+  entries.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+  return entries;
+}
+
+/// Deletes only the explicitly selected, valid, inactive staging pairs.
+///
+/// The inspection is repeated before deletion. A key that was replaced or
+/// published since the UI listed it is not removed. Active paths are protected
+/// using the same key normalization as [cleanupTransferStaging].
+Future<TransferStagingPurgeResult> deleteTransferStagingEntries({
+  required Iterable<String> roots,
+  required Set<String> keys,
+  Set<String> activePaths = const {},
+}) async {
+  final all = await inspectTransferStaging(roots: roots);
+  final active = activePaths.map((path) => path.endsWith('.part') ? path.substring(0, path.length - 5) : path).toSet();
+  var removedEntries = 0;
+  var removedDataFiles = 0;
+  var freedBytes = 0;
+  for (final entry in all) {
+    if (!keys.contains(entry.key) || active.contains(entry.key)) continue;
+    try {
+      // Delete the data first. If that fails, keep the marker so the pair can
+      // still be found; a marker-only remnant after success is tiny and the
+      // regular expiry cleanup already knows how to reclaim it.
+      await File(entry.partPath).delete();
+      removedDataFiles++;
+      freedBytes += entry.size;
+      removedEntries++;
+      try {
+        await File(entry.markerPath).delete();
+      } on FileSystemException catch (e) {
+        _logger.warning('Incomplete file removed but its marker remains: ${entry.markerPath}', e);
+      }
+    } on FileSystemException catch (e) {
+      _logger.warning('Could not delete incomplete transfer ${entry.partPath}', e);
+    }
+  }
+  final remaining = await inspectTransferStaging(roots: roots);
+  return TransferStagingPurgeResult(
+    removedEntries: removedEntries,
+    removedDataFiles: removedDataFiles,
+    freedBytes: freedBytes,
+    remainingEntries: remaining.length,
+    remainingBytes: remaining.fold<int>(0, (sum, entry) => sum + entry.size),
+  );
+}
+
 /// Reclaims only incomplete transfers owned by LanShare.
 ///
 /// A partial file is removed with its paired marker after [maxAge]. A marker
