@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.8**：`LanSend_1.7.8_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8) 的 Assets 中）
-- **安卓 1.10.9**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8)）
-  - `LanShare-1.10.9-arm64-v8a.apk` — 47.4 MB，绝大多数手机
-  - `LanShare-1.10.9-armeabi-v7a.apk` — 40.1 MB，老 32 位设备
-  - `LanShare-1.10.9-x86_64.apk` — 49.9 MB，模拟器 / x86 平板
+- **Windows 1.7.9**：`LanSend_1.7.9_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9) 的 Assets 中）
+- **安卓 1.10.10**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9)）
+  - `LanShare-1.10.10-arm64-v8a.apk` — 47.1 MB，绝大多数手机
+  - `LanShare-1.10.10-armeabi-v7a.apk` — 39.7 MB，老 32 位设备
+  - `LanShare-1.10.10-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.8 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.8) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.9。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.9 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.10。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,21 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.8 / 安卓端 1.10.9）
+## 当前版本（桌面端 1.7.9 / 安卓端 1.10.10）
+
+### 桌面端 1.7.9 · 可操作的服务状态、三档动效与托盘提示
+
+- 自绘标题栏不再只显示固定装饰文案：启动时显示正在启动，就绪后显示当前连接方式、实际监听端口与在线状态，接收服务离线时明确提示；点击状态即可运行本机连接诊断，并用提示告知正常或具体失败步骤。
+- 设置页新增“动效性能”：完整动效保留五套主题的全部氛围；均衡性能停掉大面积背景流动并降低玻璃模糊开销，保留按钮与进度反馈；静态省电关闭动画、过渡和模糊，保留完整配色与材质层次。
+- 最小化、关闭到托盘或 WebView 进入后台时暂停全局动画，恢复后继续；系统“减少动态效果”仍优先。选择保存在本机。
+- 首次关闭到托盘时提示程序仍在后台接收文件、如何从托盘恢复与退出；提示每个数据目录只出现一次，通知失败不影响隐藏窗口。保留右键标题栏 / Alt+Space 原生窗口菜单与双击最大化。
+
+### 安卓端 1.10.10 · 本机连接二维码与安全接收暂存
+
+- 接收页运行中可点二维码按钮展示“我的连接二维码”，使用与电脑端相同的 `linsend://connect?ip=…&port=…` 格式；多网卡时可切换要展示的本机地址。二维码只包含地址和端口，不包含连接码、PIN 或文件信息。
+- 安卓扫码解析支持该格式并继续校验主机与端口；新增生成与解析往返测试。
+- 普通文件目录的安卓来件先写入目标目录下的应用专属 `.lanshare-incoming` 暂存区，使用同文件系统的随机 `.part` 与配对 `.meta`；完整接收并通过校验后才以最终文件名发布，失败或取消不会把半成品暴露为用户文件。重试复用同一暂存目标，发布时若最终名称已被占用则自动编号。
+- 启动时仅清理应用自己的过期暂存对：超过 7 天、同时具备 `.part` 与配对 `.meta` 的条目；孤立旧标记可回收，无标记文件不碰，用户目标目录不按配额驱逐。缓存根目录的暂存总量超过 512 MiB 时，按修改时间从最旧的非活动条目开始回收到上限以内。
 
 ### 桌面端 1.7.8 · 五套现代全局动效主题与融合标题栏
 

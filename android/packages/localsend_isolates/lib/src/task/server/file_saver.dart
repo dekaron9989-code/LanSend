@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:gal/gal.dart';
 import 'package:localsend_isolates/rust/api/filename.dart' as rust_filename;
+import 'package:localsend_isolates/src/task/server/transfer_staging.dart';
 import 'package:localsend_isolates/util/android_channel.dart' as android_channel;
 import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
@@ -24,11 +25,45 @@ class FileSaveTarget {
   /// and to locate the file after it has been written.
   final String displayPath;
 
+  /// Where a completed Android upload is published. While a file is still
+  /// arriving, [path] points at an app-owned staging file instead.
+  final String? publishPath;
+
+  /// The app-owned marker paired with the staging file, when staged.
+  final String? stagingMarkerPath;
+
+  /// Names already claimed by the current receive session.
+  final Set<String>? reservedPaths;
+
   FileSaveTarget({
     required this.path,
     required this.fileDescriptor,
     required this.displayPath,
+    this.publishPath,
+    this.stagingMarkerPath,
+    this.reservedPaths,
   });
+}
+
+/// Writes the incoming bytes to an app-owned file next to their destination.
+/// The final filename only appears after the upload has completed.
+Future<FileSaveTarget> _stageAndroidTarget({
+  required String parentDirectory,
+  required String destinationPath,
+  required Set<String>? reservedPaths,
+}) async {
+  final staged = await createTransferStagingFile(
+    parentDirectory: parentDirectory,
+    destinationPath: destinationPath,
+  );
+  return FileSaveTarget(
+    path: staged.partPath,
+    fileDescriptor: null,
+    displayPath: destinationPath,
+    publishPath: destinationPath,
+    stagingMarkerPath: staged.markerPath,
+    reservedPaths: reservedPaths,
+  );
 }
 
 /// Prepares the destination for an incoming file with [fileName].
@@ -85,6 +120,14 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     }
   }
 
+  if (androidSdkInt != null && !destinationPath.startsWith('content://')) {
+    return _stageAndroidTarget(
+      parentDirectory: parentDirectory,
+      destinationPath: destinationPath,
+      reservedPaths: reservedPaths,
+    );
+  }
+
   return FileSaveTarget(
     path: destinationPath,
     fileDescriptor: null,
@@ -111,6 +154,39 @@ Future<FileSaveTarget> reopenFileSaveTarget(FileSaveTarget target) async {
     path: null,
     fileDescriptor: await android_channel.openFileForWritingAndroid(uri: target.displayPath),
     displayPath: target.displayPath,
+  );
+}
+
+/// Publishes a completely received Android file under its final name.
+///
+/// Staging and destination share the same root, so the rename does not copy
+/// the file. If another process claimed the name meanwhile, a numbered name
+/// is reserved instead of overwriting it. On failure the staging pair stays
+/// intact so the same receive session can retry.
+Future<FileSaveTarget> publishFileSaveTarget(FileSaveTarget target) async {
+  final stagedPath = target.path;
+  final requestedPath = target.publishPath;
+  if (stagedPath == null || requestedPath == null) return target;
+
+  var finalPath = requestedPath;
+  if (await FileSystemEntity.type(finalPath, followLinks: false) != FileSystemEntityType.notFound) {
+    final (alternative, _, _) = await digestFilePathAndPrepareDirectory(
+      parentDirectory: p.dirname(requestedPath),
+      fileName: p.basename(requestedPath),
+      createdDirectories: <String>{},
+      reservedPaths: target.reservedPaths,
+    );
+    finalPath = alternative;
+  }
+  await commitTransferStagingFile(
+    stagedPath: stagedPath,
+    finalPath: finalPath,
+    markerPath: target.stagingMarkerPath,
+  );
+  return FileSaveTarget(
+    path: finalPath,
+    fileDescriptor: null,
+    displayPath: target.displayPath == stagedPath ? finalPath : target.displayPath,
   );
 }
 

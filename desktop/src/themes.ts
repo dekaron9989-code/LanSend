@@ -1,4 +1,15 @@
 export type ThemeId = "prism" | "obsidian" | "verdant" | "citrus" | "titanium";
+export type MotionMode = "full" | "balanced" | "static";
+
+export const MOTION_MODES: { id: MotionMode; label: string; desc: string }[] = [
+  { id: "full", label: "完整动效", desc: "全部背景流动、粒子、扫光与渐变" },
+  { id: "balanced", label: "均衡性能", desc: "保留按钮/进度反馈，减弱大面积背景动画" },
+  { id: "static", label: "静态省电", desc: "关闭动画与模糊，保留完整配色和材质层次" },
+];
+
+export function motionInfo(id: string | null | undefined): MotionMode {
+  return id === "balanced" || id === "static" ? id : "full";
+}
 
 export type ThemeInfo = {
   id: ThemeId;

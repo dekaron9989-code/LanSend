@@ -61,4 +61,19 @@ void main() {
     expect(parseLsScanTarget('随便一段文字'), isNull);
     expect(parseLsScanTarget('http://192.168.4.8:99999'), isNull);
   });
+
+  test('本机二维码与电脑端 linsend://connect 格式互通', () {
+    final payload = buildLsOwnQrPayload('192.168.4.87', 53317);
+    expect(payload, 'linsend://connect?ip=192.168.4.87&port=53317');
+    final parsed = parseLsScanTarget(payload);
+    expect(parsed?.host, '192.168.4.87');
+    expect(parsed?.port, 53317);
+    // 电脑端另带指纹和别名时，仍只取连接地址与端口。
+    expect(parseLsScanTarget('linsend://connect?ip=192.168.4.87&port=53318&fp=abc&alias=PC')?.display, '192.168.4.87:53318');
+    expect(parseLsScanTarget('linsend://connect?ip=192.168.4.87')?.port, isNull);
+    expect(parseLsScanTarget('linsend://connect?ip=192.168.4.87&port=abc'), isNull);
+    expect(parseLsScanTarget('linsend://connect?ip=192.168.4.87&port=70000'), isNull);
+    expect(parseLsScanTarget('linsend://connect?port=53317'), isNull);
+    expect(parseLsScanTarget('linsend://connect?ip=not-a-host&port=53317'), isNull);
+  });
 }

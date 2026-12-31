@@ -43,6 +43,21 @@ LsScanTarget? parseLsScanTarget(String raw) {
   int? port;
 
   final schemeIdx = s.indexOf('://');
+  // LanSend 电脑端的「我的二维码」：linsend://connect?ip=...&port=...
+  // 这里的主机是固定动作名 connect，真正地址在查询参数里。
+  if (schemeIdx >= 0 && s.substring(0, schemeIdx).toLowerCase() == 'linsend') {
+    final uri = Uri.tryParse(s);
+    if (uri != null && uri.host.toLowerCase() == 'connect') {
+      host = uri.queryParameters['ip']?.trim();
+      final rawPort = uri.queryParameters['port']?.trim();
+      if (rawPort != null && rawPort.isNotEmpty) {
+        port = int.tryParse(rawPort);
+        if (port == null) return null;
+      }
+      if (host == null || host.isEmpty) return null;
+      return _validatedScanTarget(host, port);
+    }
+  }
   if (schemeIdx >= 0) {
     final uri = Uri.tryParse(s);
     if (uri == null || uri.host.isEmpty) return null;
@@ -55,6 +70,10 @@ LsScanTarget? parseLsScanTarget(String raw) {
     port = m.group(2) == null ? null : int.tryParse(m.group(2)!);
   }
 
+  return _validatedScanTarget(host, port);
+}
+
+LsScanTarget? _validatedScanTarget(String? host, int? port) {
   if (host == null || host.isEmpty) return null;
   final ok = _ipv4.hasMatch(host) || _hostname.hasMatch(host);
   if (!ok) return null;
@@ -62,6 +81,16 @@ LsScanTarget? parseLsScanTarget(String raw) {
   // 域名里必须带点（或本来就是 IPv4），避免把一串随机文字当主机
   if (!_ipv4.hasMatch(host) && !host.contains('.')) return null;
   return LsScanTarget(host, port);
+}
+
+/// 本机接收页展示的二维码内容。只包含当前局域网地址和接收端口，
+/// 不携带连接码、PIN 或文件信息；地址变化后重新构建即可。
+String buildLsOwnQrPayload(String ip, int port) {
+  return Uri(
+    scheme: 'linsend',
+    host: 'connect',
+    queryParameters: {'ip': ip, 'port': '$port'},
+  ).toString();
 }
 
 /// 用 zxing2（纯 Dart，不含 ML Kit / 原生扫描库）从相机的 Y 平面（亮度通道）里解一张二维码。

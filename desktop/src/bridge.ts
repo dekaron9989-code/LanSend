@@ -69,7 +69,7 @@ export const api = {
   resetDefaults: () => call<SelfView>("cmd_reset_defaults"),
   setTitlebar: (theme: "light" | "dark", caption: string, foreground: string, overlay = false) =>
     call<void>("cmd_set_titlebar", { theme, caption, foreground, overlay }),
-  windowAction: (action: "minimize" | "maximize" | "close" | "state") =>
+  windowAction: (action: "minimize" | "maximize" | "close" | "state" | "system_menu") =>
     call<boolean>("cmd_window_action", { action }),
   /** 读取资源管理器里 Ctrl+C 复制的文件路径；没有文件时返回空数组 */
   clipboardFiles: () => call<string[]>("cmd_clipboard_files"),

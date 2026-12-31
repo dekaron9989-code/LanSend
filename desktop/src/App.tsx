@@ -16,7 +16,7 @@ import {
 import { api, events } from "./bridge";
 import ThemeTitleBar from "./components/ThemeTitleBar";
 import type { Device, IncomingRequest, Message, SelfView, Settings } from "./types";
-import { themeInfo, type ThemeId } from "./themes";
+import { motionInfo, themeInfo, type MotionMode, type ThemeId } from "./themes";
 
 type ToastState = { id: number; text: string; type: "ok" | "err" | "info" } | null;
 
@@ -52,6 +52,7 @@ export default function App() {
   const pinResolver = useRef<((pin: string | null) => void) | null>(null);
   const [themeId, setThemeId] = useState<ThemeId>(() => themeInfo(localStorage.getItem("linsend-theme-v2")).id);
   const themeMeta = themeInfo(themeId);
+  const [motionMode, setMotionMode] = useState<MotionMode>(() => motionInfo(localStorage.getItem("linsend-motion-v1")));
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
@@ -65,6 +66,21 @@ export default function App() {
       setToast((t) => (t && t.id === id ? null : t));
     }, 2600);
   }, []);
+
+  const checkService = useCallback(async () => {
+    if (!me) {
+      notify("本机接收服务尚未就绪，请稍后重试", "err");
+      return;
+    }
+    try {
+      const result = await api.diagnose(me.ip, me.port);
+      const failed = result.steps.find((step) => !step.ok);
+      if (failed) notify(`${failed.name}：${failed.detail}`, "err");
+      else notify(result.hint || "本机接收服务正常", "ok");
+    } catch (e) {
+      notify(`服务诊断失败：${String(e)}`, "err");
+    }
+  }, [me, notify]);
 
   /* 对方开了接收 PIN 时，发东西会被 401 拦下：这里弹框问一次 PIN，
      记住后自动带 pin 重试，同一台设备不用反复输。 */
@@ -141,6 +157,32 @@ export default function App() {
     delete document.documentElement.dataset.skin;
     localStorage.setItem("linsend-theme-v2", themeId);
   }, [themeId, themeMeta.dark]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.motion = motionMode;
+    localStorage.setItem("linsend-motion-v1", motionMode);
+  }, [motionMode]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const syncVisibility = () => {
+      if (document.hidden) root.dataset.motionSuspended = "true";
+      else delete root.dataset.motionSuspended;
+    };
+    const suspend = () => { root.dataset.motionSuspended = "true"; };
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("focus", syncVisibility);
+    window.addEventListener("pageshow", syncVisibility);
+    window.addEventListener("linsend-window-hidden", suspend);
+    syncVisibility();
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("focus", syncVisibility);
+      window.removeEventListener("pageshow", syncVisibility);
+      window.removeEventListener("linsend-window-hidden", suspend);
+    };
+  }, []);
 
   /* ------------------------------------------------------------ bootstrap */
   useEffect(() => {
@@ -560,7 +602,7 @@ export default function App() {
 
   return (
     <div className="app-shell h-screen w-screen flex flex-col overflow-hidden bg-[var(--canvas)] text-ink select-none">
-      <ThemeTitleBar />
+      <ThemeTitleBar me={me} ready={!loading && !!settings} onStatusClick={() => { void checkService(); }} />
       <div className="theme-workspace flex-1 min-h-0 flex overflow-hidden">
       <Sidebar
         me={me}
@@ -644,6 +686,8 @@ export default function App() {
         settings={settings}
         themeId={themeId}
         onSelectTheme={(id) => setThemeId(themeInfo(id).id)}
+        motionMode={motionMode}
+        onSelectMotion={(mode) => setMotionMode(motionInfo(mode))}
         onSaveAlias={saveAlias}
         onPickDir={pickDownloadDir}
         onToggleAutoAccept={toggleAutoAccept}

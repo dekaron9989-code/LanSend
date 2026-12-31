@@ -186,7 +186,10 @@ html { background:var(--canvas); }
 .tb-mark i { font-style:normal; font-size:11px; }
 .tb-lead b { font-size:12.5px; letter-spacing:-.01em; }
 .tb-edition { font-size:8px; font-weight:700; letter-spacing:.16em; opacity:.44; margin-left:4px; }
-.tb-status { position:absolute; left:50%; top:0; height:100%; transform:translateX(-50%); display:flex; align-items:center; gap:7px; opacity:.57; pointer-events:none; white-space:nowrap; }
+.tb-status { position:absolute; left:50%; top:0; height:100%; transform:translateX(-50%); display:flex; align-items:center; gap:7px; opacity:.62; white-space:nowrap; border:0; padding:0 10px; margin:0; background:transparent; color:inherit; font:inherit; cursor:pointer; border-radius:9px; transition:opacity .15s,background .15s; }
+.tb-status:hover { opacity:.95; background:color-mix(in srgb,var(--ink) 6%,transparent); }
+.tb-status:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; opacity:1; }
+.tb-status.is-offline .tb-pulse { background:#e5484d; box-shadow:0 0 0 3px rgba(229,72,77,.16); animation:none; }
 .tb-status i { font-style:normal; opacity:.45; }
 .tb-pulse { width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px var(--accent-soft),0 0 12px var(--accent); animation:theme-pulse 2.2s ease-in-out infinite; }
 .tb-controls { height:100%; display:flex; margin-left:auto; align-self:stretch; }
@@ -275,6 +278,43 @@ html { background:var(--canvas); }
 @keyframes obsidian-glow { from{filter:saturate(1) brightness(1)} to{filter:saturate(1.16) brightness(1.12)} }
 @keyframes title-sheen { 0%,56%{transform:translateX(-100%)} 84%,100%{transform:translateX(100%)} }
 @keyframes title-rainbow { from{background-position:0% 0} to{background-position:220% 0} }
+/* Performance levels: full keeps every atmosphere; balanced removes expensive
+   full-window motion while keeping tactile button/progress feedback; static
+   also removes blur and gradients' animation. Hidden windows pause all work. */
+[data-motion="balanced"] .app-shell,
+[data-motion="balanced"] .app-shell::before,
+[data-motion="balanced"] .app-shell::after,
+[data-motion="balanced"] .side-panel::after,
+[data-motion="balanced"] .theme-titlebar::before,
+[data-motion="balanced"] .theme-titlebar::after { animation:none !important; }
+[data-motion="balanced"] .app-shell::after { display:none; }
+[data-motion="balanced"] .app-shell::before { opacity:.62; filter:blur(30px) saturate(112%); }
+[data-motion="balanced"] .theme-titlebar,
+[data-motion="balanced"] .bg-surface,
+[data-motion="balanced"] .bg-raised,
+[data-motion="balanced"] .bar,
+[data-motion="balanced"] .ovl-card { -webkit-backdrop-filter:blur(12px) saturate(122%); backdrop-filter:blur(12px) saturate(122%); }
+[data-motion="static"] .app-shell,
+[data-motion="static"] .app-shell::before,
+[data-motion="static"] .app-shell::after,
+[data-motion="static"] .theme-titlebar::before,
+[data-motion="static"] .theme-titlebar::after { animation:none !important; }
+[data-motion="static"] .app-shell::before,
+[data-motion="static"] .app-shell::after { display:none; }
+[data-motion="static"] *,
+[data-motion="static"] *::before,
+[data-motion="static"] *::after { animation:none !important; transition-duration:.01ms !important; }
+[data-motion="static"] .theme-titlebar,
+[data-motion="static"] .bg-surface,
+[data-motion="static"] .bg-raised,
+[data-motion="static"] .bar,
+[data-motion="static"] .ovl-card,
+[data-motion="static"] .composer,
+[data-motion="static"] .ovl-card * { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+[data-motion="static"] .theme-titlebar { background:color-mix(in srgb,var(--canvas) 86%,var(--surface)); }
+html[data-motion-suspended="true"] *,
+html[data-motion-suspended="true"] *::before,
+html[data-motion-suspended="true"] *::after { animation-play-state:paused !important; }
 @media (prefers-reduced-motion: reduce) {
   .app-shell,.app-shell::before,.app-shell::after,.theme-titlebar::before,.theme-titlebar::after,.tb-mark,.tb-pulse,[data-theme] .grad,[data-theme] .grad-text,[data-theme] .side-panel::after { animation:none !important; }
 }

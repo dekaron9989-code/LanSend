@@ -657,7 +657,7 @@ Future<void> _handleFileUpload({
 
   _logger.info('Saving ${dartFile.fileName}');
 
-  final FileSaveTarget target;
+  FileSaveTarget target;
   try {
     // A previous attempt at this file already picked a destination, which this
     // attempt overwrites instead of creating a numbered version.
@@ -709,14 +709,20 @@ Future<void> _handleFileUpload({
       emit(HttpServerFileUploadProgressEvent(sessionId: sessionId, fileId: fileId, progress: progress));
     }
   } catch (e, st) {
-    // The incomplete file is kept: a retry of this file overwrites it, and
-    // otherwise it stays behind as the partial file of a failed transfer.
+    // The incomplete file stays in the app-owned staging directory: a retry
+    // of this file overwrites it, and otherwise the startup cleanup reclaims
+    // it once it has expired. It is never exposed under the final filename.
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
   }
 
   try {
+    // Only a completely received and checksum-verified upload gets its final
+    // name. Android plain-path targets are staged on the same filesystem;
+    // SAF descriptors are already created at the user's chosen document.
+    target = await publishFileSaveTarget(target);
+    session.targets[fileId] = target;
     String? filePath;
     bool savedToGallery = false;
     String? scanPath;

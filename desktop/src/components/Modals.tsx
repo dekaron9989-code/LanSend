@@ -35,7 +35,7 @@ import {
   IconX,
 } from "../Icons";
 import { Sheet, SheetBody, SheetFoot, SheetHead, Toggle } from "./Overlay";
-import { THEMES, type ThemeId } from "../themes";
+import { MOTION_MODES, THEMES, type MotionMode, type ThemeId } from "../themes";
 
 const fieldWrap =
   "bg-raised shadow-hair rounded-[12px] data-[hover=true]:bg-raised group-data-[focus=true]:bg-raised group-data-[focus=true]:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-soft)]";
@@ -919,6 +919,8 @@ export function SettingsModal({
   settings,
   themeId,
   onSelectTheme,
+  motionMode,
+  onSelectMotion,
   onSaveAlias,
   onPickDir,
   onToggleAutoAccept,
@@ -937,6 +939,8 @@ export function SettingsModal({
   settings: Settings | null;
   themeId: ThemeId;
   onSelectTheme: (theme: ThemeId) => void;
+  motionMode: MotionMode;
+  onSelectMotion: (mode: MotionMode) => void;
   onSaveAlias: (alias: string) => Promise<void>;
   onPickDir: () => Promise<void>;
   onToggleAutoAccept: (v: boolean) => void;
@@ -1353,6 +1357,38 @@ export function SettingsModal({
             </div>
             <div className="mt-2 text-[11px] leading-relaxed text-ink-mute">
               5 套完整氛围均由全局动态背景、玻璃材质、流光描边、强调渐变与自绘标题栏共同组成。
+            </div>
+            <div className="mt-3 pt-3 border-t border-line">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="text-[12px] font-medium text-ink">动效性能</div>
+                <div className="text-[11px] text-ink-mute">窗口隐藏时自动暂停动画</div>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="动效性能">
+                {MOTION_MODES.map((mode) => {
+                  const active = mode.id === motionMode;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      title={mode.desc}
+                      onClick={() => onSelectMotion(mode.id)}
+                      className={[
+                        "h-8 rounded-[9px] px-2 text-[11.5px] font-medium transition-colors",
+                        active
+                          ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_var(--accent)]"
+                          : "bg-surface text-ink-soft ring-1 ring-[color:var(--line)] hover:bg-accent-soft/40",
+                      ].join(" ")}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-1.5 text-[10.5px] leading-relaxed text-ink-mute">
+                {MOTION_MODES.find((mode) => mode.id === motionMode)?.desc}；系统“减少动态效果”优先。
+              </div>
             </div>
           </div>
         </div>

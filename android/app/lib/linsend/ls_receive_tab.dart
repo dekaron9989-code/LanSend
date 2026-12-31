@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/linsend/ls_fx.dart';
 import 'package:localsend_app/linsend/ls_bottom_bar.dart';
+import 'package:localsend_app/linsend/ls_qr_scan.dart';
 import 'package:localsend_app/linsend/ls_style.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
 import 'package:localsend_app/linsend/open_local.dart';
@@ -15,6 +16,7 @@ import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
+import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
@@ -54,15 +56,37 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
                         fontSize: ls.isPixel ? 22 : 24,
                         fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
                         height: 1.15,
-                        letterSpacing: ls.isNeon ? 2 : ls.isPixel ? 1 : 0,
+                        letterSpacing: ls.isNeon
+                            ? 2
+                            : ls.isPixel
+                            ? 1
+                            : 0,
                       ),
                     ),
-                    if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, top: 3), child: PixelCursor(height: 18, color: LsColor.pixelBlue)),
-                    if (ls.isNeon) Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: Text('// RX', style: TextStyle(color: LsColor.neonCyan.withValues(alpha: 0.85), fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.2)),
-                    ),
-                    if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 16, color: Color(0xFF9BEBFF))),
+                    if (ls.isPixel)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 7, top: 3),
+                        child: PixelCursor(height: 18, color: LsColor.pixelBlue),
+                      ),
+                    if (ls.isNeon)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          '// RX',
+                          style: TextStyle(
+                            color: LsColor.neonCyan.withValues(alpha: 0.85),
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+                    if (ls.isHolo)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 7, top: 3),
+                        child: LsSparkle(size: 16, color: Color(0xFF9BEBFF)),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -194,7 +218,10 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(running ? '接收服务 · 接收中' : '接收服务 · 已停止', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2)),
+                    Text(
+                      running ? '接收服务 · 接收中' : '接收服务 · 已停止',
+                      style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       running ? '端口 $port · ${https ? "HTTPS 加密" : "HTTP 明文"}' : '下拉重开应用或检查端口占用',
@@ -207,6 +234,17 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
               ),
               const SizedBox(width: 6),
               statusChip,
+              const SizedBox(width: 4),
+              Tooltip(
+                message: '我的连接二维码',
+                child: IconButton(
+                  onPressed: running && localIps.isNotEmpty ? () => _showOwnQr(context, localIps, port) : null,
+                  icon: Icon(Icons.qr_code_2_rounded, size: 21, color: ls.accent, semanticLabel: '我的连接二维码'),
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 7),
@@ -228,10 +266,148 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
     );
   }
 
+  /// 本机主动展示二维码，让另一台手机或电脑的相机扫一扫即可拿到地址。
+  /// 与电脑端使用同一个 linsend://connect 格式；不暴露 PIN/连接码。
+  Future<void> _showOwnQr(BuildContext context, List<String> localIps, int port) async {
+    if (localIps.isEmpty) return;
+    var activeIp = localIps.first;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final p = LsColor.of(context);
+          final payload = buildLsOwnQrPayload(activeIp, port);
+          return AlertDialog(
+            backgroundColor: p.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: BorderSide(color: p.line),
+            ),
+            titlePadding: const EdgeInsets.fromLTRB(20, 16, 10, 4),
+            contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+            title: Row(
+              children: [
+                Icon(Icons.qr_code_2_rounded, color: p.accent, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '我的连接二维码',
+                    style: TextStyle(color: p.text, fontSize: 16.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  tooltip: '关闭',
+                  icon: Icon(Icons.close_rounded, color: p.textDim, size: 20),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0x16000000)),
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final side = constraints.maxWidth.clamp(140.0, 236.0).toDouble();
+                        return Semantics(
+                          label: '本机连接二维码',
+                          image: true,
+                          child: SizedBox.square(
+                            dimension: side,
+                            child: PrettyQrView.data(
+                              data: payload,
+                              errorCorrectLevel: QrErrorCorrectLevel.M,
+                              decoration: const PrettyQrDecoration(
+                                background: Colors.white,
+                                shape: PrettyQrSquaresSymbol(color: Colors.black),
+                                quietZone: PrettyQrQuietZone.standard,
+                              ),
+                              errorBuilder: (context, error, stackTrace) => Center(
+                                child: Text(
+                                  '二维码生成失败，请复制上方地址连接',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: p.textDim, fontSize: 11.5),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    '$activeIp:$port',
+                    style: TextStyle(color: p.text, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.3, fontFamily: 'monospace'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '用另一台设备的 LanSend 扫一扫，即可连接本机',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.textDim, fontSize: 11.5, height: 1.4),
+                  ),
+                  if (localIps.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Text('选择对方能访问到的本机网卡', style: TextStyle(color: p.textDim, fontSize: 10.5)),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final ip in localIps)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(9),
+                            onTap: () => setDialogState(() => activeIp = ip),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: ip == activeIp ? p.accentSoft : p.field,
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(color: ip == activeIp ? p.accent : p.line),
+                              ),
+                              child: Text(
+                                ip,
+                                style: TextStyle(
+                                  color: ip == activeIp ? p.accent : p.textDim,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    '二维码只包含当前地址和端口，不含连接码、PIN 或文件',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.textDim, fontSize: 10, height: 1.35),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _addressCaption(LsColor ls, {Color? color}) => Text(
-        '本机地址 · 点按复制',
-        style: TextStyle(color: color ?? ls.textDim, fontSize: 10.5),
-      );
+    '本机地址 · 点按复制',
+    style: TextStyle(color: color ?? ls.textDim, fontSize: 10.5),
+  );
 
   Widget _ipRows(
     BuildContext context,
@@ -293,9 +469,7 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
       'apk' => Icons.android_rounded,
       _ => Icons.insert_drive_file_outlined,
     };
-    final subtitle = entry.isMessage
-        ? '来自 ${entry.senderAlias}'
-        : '来自 ${entry.senderAlias} · ${entry.fileSize.asReadableFileSize}';
+    final subtitle = entry.isMessage ? '来自 ${entry.senderAlias}' : '来自 ${entry.senderAlias} · ${entry.fileSize.asReadableFileSize}';
     return LsListTile(
       icon: icon,
       title: entry.fileName,

@@ -18,6 +18,7 @@ import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/ui/dynamic_colors.dart';
 import 'package:localsend_app/widget/tv_text_field_shortcuts.dart';
 import 'package:localsend_app/widget/watcher/life_cycle_watcher.dart';
@@ -26,6 +27,7 @@ import 'package:localsend_app/widget/watcher/tray_watcher.dart';
 import 'package:localsend_app/widget/watcher/window_brightness_watcher.dart';
 import 'package:localsend_app/widget/watcher/window_watcher.dart';
 import 'package:localsend_isolates/isolate.dart';
+import 'package:localsend_isolates/transfer_staging.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -46,6 +48,7 @@ Future<void> main(List<String> args) async {
   await AppBuildInfo.load();
   await LsPersonalization.instance.load();
   await MultiSendQueue.instance.restoreHistory();
+  await _cleanupTransferStaging(container);
   TransferNotificationActions.init(container);
   runApp(
     RefenaScope.withContainer(
@@ -60,6 +63,26 @@ Future<void> main(List<String> args) async {
       ),
     ),
   );
+}
+
+/// Reclaim only LanShare's own expired staging pairs, plus the oldest ones in
+/// its cache when over the 512 MiB cap. User files and other temp data are
+/// outside the dedicated staging directory and are never candidates.
+Future<void> _cleanupTransferStaging(RefenaContainer container) async {
+  try {
+    final cacheDirectory = await getCacheDirectory();
+    final destination = container.read(settingsProvider).destination ?? await getDefaultDestinationDirectory();
+    final report = await cleanupTransferStaging(
+      cacheRoots: [cacheDirectory],
+      destinationRoots: [destination],
+    );
+    if (report.removedFiles > 0) {
+      debugPrint('LanShare staging cleanup: removed ${report.removedFiles} expired/over-cap files, freed ${report.freedBytes} bytes');
+    }
+  } catch (e, st) {
+    // Cleanup is best effort and must never prevent the app from starting.
+    debugPrint('LanShare staging cleanup skipped: $e\n$st');
+  }
 }
 
 class LocalSendApp extends StatelessWidget {
@@ -77,15 +100,23 @@ class LocalSendApp extends StatelessWidget {
     final fxMotion = ref.watch(lsFxProvider);
     // 特效主题自带固定明暗（极光/像素/全息浅色，霓虹深色），老主题继续跟随系统
     final fixed = skin.fixedBrightness;
-    final lightTheme = _withSkin(getTheme(colorMode, customColor, fixed ?? Brightness.light, dynamicColors, isTv: isTv), LsColor.paletteOf(skin, Brightness.light), fixed ?? Brightness.light);
-    final darkTheme = _withSkin(getTheme(colorMode, customColor, Brightness.dark, dynamicColors, isTv: isTv), LsColor.paletteOf(skin, Brightness.dark), Brightness.dark);
+    final lightTheme = _withSkin(
+      getTheme(colorMode, customColor, fixed ?? Brightness.light, dynamicColors, isTv: isTv),
+      LsColor.paletteOf(skin, Brightness.light),
+      fixed ?? Brightness.light,
+    );
+    final darkTheme = _withSkin(
+      getTheme(colorMode, customColor, Brightness.dark, dynamicColors, isTv: isTv),
+      LsColor.paletteOf(skin, Brightness.dark),
+      Brightness.dark,
+    );
     final effectiveThemeMode = fixed == Brightness.dark
         ? ThemeMode.dark
         : fixed == Brightness.light
-            ? ThemeMode.light
-            : colorMode == ColorMode.oled
-                ? ThemeMode.dark
-                : themeMode;
+        ? ThemeMode.light
+        : colorMode == ColorMode.oled
+        ? ThemeMode.dark
+        : themeMode;
     return TrayWatcher(
       child: WindowWatcher(
         child: LifeCycleWatcher(
@@ -159,7 +190,6 @@ class LocalSendApp extends StatelessWidget {
     return result;
   }
 }
-
 
 /// 切到后台就暂停全部主题动效：把 [LsMotion] 置为 false，
 /// 所有特效组件收到后都会 stop 自己的 AnimationController，不再逐帧重绘。

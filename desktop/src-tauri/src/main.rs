@@ -134,6 +134,7 @@ fn main() {
                 // Re-assert hide on the next main-thread turn, including the
                 // Win32 SW_HIDE call, after Tauri has finished preventing close.
                 let win = window.clone();
+                let hint_app = window.app_handle().clone();
                 let queued = window.run_on_main_thread(move || {
                     let r = win.hide();
                     #[cfg(target_os = "windows")]
@@ -141,6 +142,9 @@ fn main() {
                         winshell::force_hide(hwnd.0 as isize);
                     }
                     debug_log(&format!("window close requested -> minimized to tray (confirmed hide={r:?})"));
+                    // Notify only after hiding is confirmed, so notification
+                    // delivery can never delay or prevent hiding the window.
+                    notify_tray_hint_once(&hint_app);
                 });
                 if let Err(e) = queued {
                     debug_log(&format!("window close deferred hide queue failed: {e}"));
@@ -272,6 +276,32 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     builder.build(app)?;
     Ok(())
+}
+
+/// Explain tray behaviour once per data directory after the first close.
+/// Never let notification permission or delivery problems affect hiding.
+fn notify_tray_hint_once(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let Some(state) = app.try_state::<Arc<AppState>>() else { return };
+    let marker = state.data_dir.join(".tray-hint-shown-v1");
+    if marker.exists() {
+        return;
+    }
+    let shown = app
+        .notification()
+        .builder()
+        .title("LanSend 仍在托盘运行")
+        .body("已最小化到托盘，后台继续接收文件。点击托盘图标恢复窗口，右键托盘可退出。")
+        .show();
+    match shown {
+        Ok(()) => {
+            if let Err(e) = std::fs::write(&marker, b"1") {
+                debug_log(&format!("tray hint marker write failed: {e}"));
+            }
+            debug_log("first tray hint shown");
+        }
+        Err(e) => debug_log(&format!("tray hint notification failed: {e}")),
+    }
 }
 
 /// Flush debounced state before terminating, so the last messages/settings are
@@ -1999,6 +2029,13 @@ fn cmd_window_action(window: tauri::Window, action: String) -> Result<bool, Stri
             Ok(!maximized)
         }
         "state" => window.is_maximized().map_err(|e| e.to_string()),
+        "system_menu" => {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = window.hwnd() {
+                winshell::show_system_menu(hwnd.0 as isize);
+            }
+            Ok(false)
+        }
         // This intentionally uses Window::close so CloseRequested runs the
         // same deferred hide-to-tray path as the native close button.
         "close" => {
@@ -2049,19 +2086,65 @@ mod winshell {
             cy: i32,
             flags: u32,
         ) -> i32;
+        fn GetSystemMenu(hwnd: *mut c_void, revert: i32) -> *mut c_void;
+        fn TrackPopupMenu(
+            menu: *mut c_void,
+            flags: u32,
+            x: i32,
+            y: i32,
+            reserved: i32,
+            hwnd: *mut c_void,
+            rect: *const c_void,
+        ) -> i32;
+        fn GetCursorPos(point: *mut Point) -> i32;
+        fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
     }
+
+    #[repr(C)]
+    struct Point { x: i32, y: i32 }
 
     #[link(name = "shell32")]
     extern "system" {
         fn DragQueryFileW(hdrop: *mut c_void, ifile: u32, buf: *mut u16, cch: u32) -> u32;
         fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
-        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+        fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
     }
 
     /// Win32 SW_HIDE=0. Used as the final authority after Tauri's async hide.
     pub fn force_hide(hwnd: isize) {
         unsafe {
-            let _ = ShowWindow(hwnd as *mut c_void, 0);
+            let _ = ShowWindow(hwnd, 0);
+        }
+    }
+
+    /// Open the standard Windows window menu (restore/move/size/min/max/close).
+    /// A selected command is posted back as WM_SYSCOMMAND so DefWindowProc
+    /// handles native sizing, snapping and accessibility behaviour.
+    pub fn show_system_menu(hwnd: isize) {
+        unsafe {
+            let h = hwnd as *mut c_void;
+            let menu = GetSystemMenu(h, 0);
+            if menu.is_null() {
+                return;
+            }
+            let mut pt = Point { x: 0, y: 0 };
+            if GetCursorPos(&mut pt) == 0 {
+                return;
+            }
+            // SetForegroundWindow(HWND) takes the same native handle type.
+            #[link(name = "user32")]
+            extern "system" {
+                fn SetForegroundWindow(hwnd: isize) -> i32;
+            }
+            SetForegroundWindow(hwnd);
+            // TPM_RETURNCMD | TPM_RIGHTBUTTON
+            let cmd = TrackPopupMenu(menu, 0x0100 | 0x0002, pt.x, pt.y, 0, h, std::ptr::null());
+            if cmd != 0 {
+                // WM_SYSCOMMAND = 0x0112
+                PostMessageW(h, 0x0112, cmd as usize, 0);
+            }
+            // WM_NULL: documented workaround for a stuck menu loop.
+            PostMessageW(h, 0, 0, 0);
         }
     }
 

@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../bridge";
+import type { SelfView } from "../types";
 
 /**
  * Application-drawn titlebar. It sits inside the themed surface rather than
  * in the Windows non-client area, so its material and motion match the active
  * theme. Dragging uses Tauri's drag region; controls call narrow Rust commands.
  */
-export default function ThemeTitleBar() {
+export default function ThemeTitleBar({ me, ready, onStatusClick }: { me: SelfView | null; ready: boolean; onStatusClick: () => void }) {
   const [maximized, setMaximized] = useState(false);
+  const online = ready && !!me;
+  const tls = online && (me?.protocol || "").toLowerCase() === "https";
+  const statusTitle = online
+    ? `本机接收服务正常 · ${tls ? "HTTPS 加密" : "HTTP 明文"} · ${me?.ip}:${me?.port}，点击运行连接诊断`
+    : "本机接收服务尚未就绪，点击查看诊断";
 
   useEffect(() => {
     let alive = true;
@@ -21,8 +27,23 @@ export default function ThemeTitleBar() {
   }, []);
 
   const run = (action: "minimize" | "maximize" | "close") => {
+    if (action === "minimize" || action === "close") {
+      // Stop expensive global animation work while the window is not visible.
+      document.documentElement.dataset.motionSuspended = "true";
+    }
     api.windowAction(action).then((v) => setMaximized(v)).catch(() => {});
   };
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Space") {
+        e.preventDefault();
+        api.windowAction("system_menu").catch(() => {});
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
 
   return (
     <header
@@ -31,16 +52,26 @@ export default function ThemeTitleBar() {
       onDoubleClick={(e) => {
         if (!(e.target as Element).closest(".tb-control")) run("maximize");
       }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        api.windowAction("system_menu").catch(() => {});
+      }}
     >
       <div className="tb-lead" data-tauri-drag-region>
         <span className="tb-mark" data-tauri-drag-region><i>L</i></span>
         <b data-tauri-drag-region>LanSend</b>
         <span className="tb-edition" data-tauri-drag-region>LAN · DIRECT</span>
       </div>
-      <div className="tb-status" data-tauri-drag-region>
-        <span className="tb-pulse" /><span data-tauri-drag-region>局域网直连</span>
-        <i>·</i><span data-tauri-drag-region>端到端 TLS</span><i>·</i><span data-tauri-drag-region>在线</span>
-      </div>
+      <button type="button" className={`tb-status ${online ? "is-online" : "is-offline"}`} title={statusTitle} aria-label={statusTitle} onClick={onStatusClick}>
+        <span className="tb-pulse" />
+        {online ? (
+          <>
+            <span>局域网直连</span><i>·</i><span>{tls ? "HTTPS 加密" : "HTTP 明文"}</span><i>·</i><span>在线 :{me?.port}</span>
+          </>
+        ) : (
+          <span>{ready ? "接收服务离线 · 点击诊断" : "正在启动接收服务…"}</span>
+        )}
+      </button>
       <div className="tb-controls">
         <button type="button" className="tb-control" title="最小化" aria-label="最小化" onClick={() => run("minimize")}>
           <svg width="11" height="11" viewBox="0 0 11 11"><path d="M1 6h9" stroke="currentColor" strokeWidth="1.1" /></svg>
