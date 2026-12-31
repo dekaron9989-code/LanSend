@@ -14,6 +14,7 @@ import {
   Toast,
 } from "./components/Modals";
 import { api, events } from "./bridge";
+import { PartialsModal } from "./components/PartialsModal";
 import ThemeTitleBar from "./components/ThemeTitleBar";
 import type { Device, IncomingRequest, Message, SelfView, Settings } from "./types";
 import { motionInfo, themeInfo, type MotionMode, type ThemeId } from "./themes";
@@ -45,6 +46,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showScan, setShowScan] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showPartials, setShowPartials] = useState(false);
   // PIN：本次运行内记住每台设备的 PIN；pinAsk 非空时弹输入框
   const pinsRef = useRef<Record<string, string>>({});
   const [pinAsk, setPinAsk] = useState<{ deviceId: string; alias: string; error: string } | null>(null);
@@ -249,6 +251,30 @@ export default function App() {
         const dev = devicesRef.current.find((d) => d.id === payload.deviceId);
         const name = dev?.alias ?? "对方设备";
         notify(`收到 ${name} 的消息`, "ok");
+      })
+    );
+    unsubs.push(
+      events.onOpenConversation((payload) => {
+        // Clicking an incoming Windows toast brings the user straight to the sender.
+        // During bootstrap the device list may not be in React state yet, so defer the lookup
+        // until after the 'devices' / snapshot update has been delivered.
+        window.setTimeout(() => {
+          const exists = devicesRef.current.some((d) => d.id === payload.deviceId);
+          if (!exists) return;
+          setSelected(payload.deviceId);
+          selectedRef.current = payload.deviceId;
+          setShowSettings(false);
+          setShowHistory(false);
+          setShowPartials(false);
+          setShowQR(false);
+          setShowScan(false);
+          setShowConnect(false);
+        }, 0);
+      })
+    );
+    unsubs.push(
+      events.onNetworkChanged((ips) => {
+        if (ips.length > 0) notify(`网络已切换（${ips.join("、")}），正在刷新附近设备`, "info");
       })
     );
 
@@ -671,12 +697,22 @@ export default function App() {
       <HistoryModal
         isOpen={showHistory}
         onClose={() => setShowHistory(false)}
+        onManagePartials={() => {
+          setShowHistory(false);
+          setShowPartials(true);
+        }}
         messages={messages}
         devices={devices}
         onOpenFile={(p) => api.openPath(p).catch((e: Error) => notify(e.message || "无法打开文件", "err"))}
         onReveal={(p) => api.revealPath(p).catch((e: Error) => notify(e.message || "无法定位文件", "err"))}
         onDelete={(deviceId, messageId, fileId) => { void deleteTransferFile(deviceId, messageId, fileId, false); }}
         onClear={clearTransferHistory}
+      />
+      <PartialsModal
+        isOpen={showPartials}
+        onClose={() => setShowPartials(false)}
+        onReveal={(path) => void api.revealPath(path).catch((e) => notify(String(e), "err"))}
+        onNotify={notify}
       />
       <QRModal isOpen={showQR} onClose={() => setShowQR(false)} me={me} onConnect={connect} />
       <SettingsModal

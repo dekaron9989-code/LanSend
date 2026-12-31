@@ -314,6 +314,47 @@ async fn prepare_upload(
         }
     }
 
+    // Check the destination volume before asking the user or accepting data.
+    // Existing verified .part files only need their remaining bytes, so a
+    // nearly-full disk can still finish a resumable transfer. Keep a small
+    // reserve for filesystem metadata and other applications.
+    let remaining_bytes = total.saturating_sub(resume_total);
+    let disk_check = util::available_space(&dir);
+    if let (Some(free), Some(shortfall)) = (disk_check, disk_check.and_then(|free| util::disk_shortfall(remaining_bytes, free))) {
+        crate::debug_log(&format!(
+            "prepare-upload: insufficient storage need={} free={} shortfall={}",
+            remaining_bytes, free, shortfall
+        ));
+        {
+            let targets: Vec<PathBuf> = session_files.values().map(|f| f.target.clone()).collect();
+            let mut reserved = st.reservations.lock().await;
+            for target in targets {
+                reserved.remove(&target);
+            }
+        }
+        msg.state = "failed".into();
+        msg.err = format!(
+            "接收端磁盘空间不足：还需约 {}，当前可用 {}{}",
+            util::human_size(remaining_bytes),
+            util::human_size(free),
+            if resume_total > 0 { "（已计入可续传部分）" } else { "" }
+        );
+        for f in msg.files.iter_mut() {
+            f.status = "failed".into();
+        }
+        st.push_message(msg).await;
+        return (
+            StatusCode::INSUFFICIENT_STORAGE,
+            Json(serde_json::json!({
+                "message": "insufficient storage on receiver",
+                "required": remaining_bytes,
+                "available": free,
+                "shortfall": shortfall,
+            })),
+        )
+            .into_response();
+    }
+
     let favorite = st.is_favorite(&dev.id).await;
     // 自动接收分两档：全部设备 / 仅收藏（信任）设备。收藏不再无条件放行，
     // 以免「只信任某些设备」也变成对全网的自动接收。
@@ -325,6 +366,8 @@ async fn prepare_upload(
             &st,
             "有人要给你发文件",
             &format!("{} · {} 个文件", dev.alias, msg.files.len()),
+            "incoming",
+            &dev.id,
         );
         let (tx, rx) = oneshot::channel::<bool>();
         st.pending.lock().await.insert(session_id.clone(), tx);
@@ -491,7 +534,31 @@ fn find_partial(
     None
 }
 
-fn notify(st: &Arc<AppState>, title: &str, body: &str) {
+fn notify(st: &Arc<AppState>, title: &str, body: &str, kind: &str, device_id: &str) {
+    #[cfg(windows)]
+    {
+        use tauri::Emitter;
+        use tauri_winrt_notification::Toast;
+        let app = st.app.clone();
+        let did = device_id.to_string();
+        let k = kind.to_string();
+        let shown = Toast::new("com.linsend.desktop")
+            .title(title)
+            .text1(body)
+            .on_activated(move |_| {
+                crate::show_main(&app);
+                let _ = app.emit(
+                    "open-conversation",
+                    serde_json::json!({ "deviceId": did, "kind": k }),
+                );
+                Ok(())
+            })
+            .show();
+        if shown.is_ok() {
+            return;
+        }
+        crate::debug_log(&format!("winrt toast failed: {shown:?}"));
+    }
     use tauri_plugin_notification::NotificationExt;
     let _ = st
         .app
@@ -693,7 +760,7 @@ async fn upload_inner(
                     break;
                 }
                 if let Err(e) = file.write_all(&bytes).await {
-                    failed = Some(e.to_string());
+                    failed = Some(storage_io_message(&e));
                     break;
                 }
                 written += bytes.len() as u64;
@@ -734,10 +801,19 @@ async fn upload_inner(
                 f.status = "failed".into();
                 f.transferred = offset + written;
             }
+            if err.contains("磁盘空间不足") {
+                m.err = err.clone();
+            }
         })
         .await;
         return (
-            if overflow { StatusCode::PAYLOAD_TOO_LARGE } else { StatusCode::INTERNAL_SERVER_ERROR },
+            if overflow {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else if err.contains("磁盘空间不足") {
+                StatusCode::INSUFFICIENT_STORAGE
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
             Json(serde_json::json!({ "message": err })),
         )
             .into_response();
@@ -847,6 +923,16 @@ async fn upload_inner(
     StatusCode::OK.into_response()
 }
 
+/// Windows ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL and POSIX ENOSPC/EDQUOT.
+/// Keep the partial + metadata in this branch so freeing space and retrying
+/// the same file can resume from the last durable bytes.
+fn storage_io_message(err: &std::io::Error) -> String {
+    match err.raw_os_error() {
+        Some(112 | 39 | 28 | 122) => "接收端磁盘空间不足，已保留断点；请释放空间后重试".into(),
+        _ => err.to_string(),
+    }
+}
+
 async fn cancel(
     Extension(peer): Extension<PeerCert>,
     State(st): State<Arc<AppState>>,
@@ -934,7 +1020,7 @@ async fn recv_message(
         msg.ts = body.ts;
     }
     st.push_message(msg).await;
-    notify(&st, &format!("{} 发来消息", dev.alias), &body.text);
+    notify(&st, &format!("{} 发来消息", dev.alias), &body.text, "message", &dev.id);
     st.emit("notify", serde_json::json!({ "kind": "message", "deviceId": dev.id, "text": body.text }));
     StatusCode::OK
 }
@@ -982,6 +1068,159 @@ pub async fn cleanup_stale_partials(st: &Arc<AppState>, max_age: Duration) -> (u
     tokio::task::spawn_blocking(move || cleanup_stale_partials_in(&dir, now, max_age, &reserved))
         .await
         .unwrap_or((0, 0))
+}
+
+/// Snapshot of owned `.part` + `.part.meta` pairs. This is read-only and never
+/// exposes partial data as a finished download.
+pub async fn list_partials(st: &Arc<AppState>) -> Vec<PartialTransfer> {
+    let dir = PathBuf::from(st.settings.read().await.download_dir.clone());
+    let reserved = st.reservations.lock().await.clone();
+    tokio::task::spawn_blocking(move || list_partials_in(&dir, &reserved))
+        .await
+        .unwrap_or_default()
+}
+
+/// Reservation keys are final target paths, which normally do not exist yet.
+/// Canonicalize their existing parent and keep the filename, so deleting via
+/// a canonical renderer path still recognises an active (unfinished) target.
+fn normalized_reservation_path(path: &std::path::Path) -> Option<PathBuf> {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return Some(canonical);
+    }
+    let parent = std::fs::canonicalize(path.parent()?).ok()?;
+    Some(parent.join(path.file_name()?))
+}
+
+pub(crate) fn list_partials_in(dir: &std::path::Path, reserved: &HashSet<PathBuf>) -> Vec<PartialTransfer> {
+    let active_targets: HashSet<PathBuf> = reserved
+        .iter()
+        .filter_map(|p| normalized_reservation_path(p))
+        .collect();
+    fn walk(dir: &std::path::Path, reserved: &HashSet<PathBuf>, depth: u8, out: &mut Vec<PartialTransfer>) {
+        if depth > 8 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && !kind.is_symlink() {
+                walk(&path, reserved, depth + 1, out);
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let Some(meta_name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(target_name) = meta_name.strip_suffix(".part.meta") else { continue };
+            let target = path.with_file_name(target_name);
+            let part = target.with_file_name(format!("{target_name}.part"));
+            let Ok(pm) = std::fs::metadata(&part) else { continue };
+            if !pm.is_file() || pm.len() == 0 {
+                continue;
+            }
+            let meta = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+            let name = meta
+                .as_ref()
+                .and_then(|m| m.get("name"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(target_name)
+                .to_string();
+            let size = meta
+                .as_ref()
+                .and_then(|m| m.get("size"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(pm.len())
+                .max(pm.len());
+            let modified_ms = pm
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let reservation_key = normalized_reservation_path(&target).unwrap_or_else(|| target.clone());
+            out.push(PartialTransfer {
+                target: target.to_string_lossy().to_string(),
+                name,
+                size,
+                received: pm.len(),
+                modified_ms,
+                active: reserved.contains(&reservation_key),
+            });
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, &active_targets, 0, &mut out);
+    out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    out
+}
+
+/// Delete a single owned checkpoint pair, never the final target or an
+/// unrelated file. Paths supplied by the renderer are untrusted, so validate
+/// the parent against the configured receive directory as well.
+pub(crate) fn delete_partial_in(
+    dir: &std::path::Path,
+    target: &std::path::Path,
+    reserved: &HashSet<PathBuf>,
+) -> Result<u64, String> {
+    let root = std::fs::canonicalize(dir).map_err(|_| "接收目录不存在".to_string())?;
+    let parent = target.parent().ok_or_else(|| "断点路径无效".to_string())?;
+    let Some(file_name) = target.file_name() else {
+        return Err("断点路径无效".into());
+    };
+    let parent = std::fs::canonicalize(parent).map_err(|_| "断点路径无效".to_string())?;
+    if !parent.starts_with(&root) {
+        return Err("拒绝删除接收目录之外的文件".into());
+    }
+    let target = parent.join(file_name);
+    if reserved.contains(&target)
+        || reserved
+            .iter()
+            .filter_map(|r| normalized_reservation_path(r))
+            .any(|reserved_target| reserved_target == target)
+    {
+        return Err("传输正在进行，请先在发送端取消后再删除断点".into());
+    }
+    let part = part_path(&target);
+    let meta = part_meta_path(&target);
+    let md = std::fs::metadata(&part).map_err(|_| "断点已不存在，请刷新列表".to_string())?;
+    if !md.is_file() {
+        return Err("断点路径无效".into());
+    }
+    let sidecar = std::fs::metadata(&meta).map_err(|_| "断点记录不完整，请刷新列表".to_string())?;
+    if !sidecar.is_file() {
+        return Err("断点路径无效".into());
+    }
+    let bytes = md.len();
+    std::fs::remove_file(&part).map_err(|e| format!("删除断点数据失败：{e}"))?;
+    // Report a sidecar cleanup failure truthfully instead of claiming the
+    // whole checkpoint was removed.
+    std::fs::remove_file(&meta).map_err(|e| format!("断点数据已删除，但记录清理失败：{e}"))?;
+    Ok(bytes)
+}
+
+pub async fn clear_partials(st: &Arc<AppState>) -> PartialCleanup {
+    let dir = PathBuf::from(st.settings.read().await.download_dir.clone());
+    let reserved = st.reservations.lock().await.clone();
+    let items = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        let reserved = reserved.clone();
+        move || list_partials_in(&dir, &reserved)
+    })
+    .await
+    .unwrap_or_default();
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for p in items {
+        if let Ok(n) = delete_partial_in(&dir, std::path::Path::new(&p.target), &reserved) {
+            removed += 1;
+            freed = freed.saturating_add(n);
+        }
+    }
+    PartialCleanup { removed, freed }
 }
 
 pub(crate) fn cleanup_stale_partials_in(
@@ -1054,6 +1293,7 @@ pub(crate) fn cleanup_stale_partials_in(
 #[cfg(test)]
 mod partial_gc_tests {
     use super::*;
+    use std::path::Path;
     use std::time::{Duration, SystemTime};
 
     fn age_file(path: &std::path::Path, age: Duration) {
@@ -1091,5 +1331,82 @@ mod partial_gc_tests {
         assert!(PathBuf::from(format!("{}.part", fresh.to_string_lossy())).exists());
         assert!(user_file.exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn owned_checkpoint(root: &std::path::Path, name: &str, bytes: &[u8]) -> PathBuf {
+        let target = root.join(name);
+        let part = PathBuf::from(format!("{}.part", target.to_string_lossy()));
+        let meta = PathBuf::from(format!("{}.part.meta", target.to_string_lossy()));
+        std::fs::write(&part, bytes).unwrap();
+        std::fs::write(&meta, r#"{"name":"原始文件名.bin","size":100}"#).unwrap();
+        target
+    }
+
+    #[test]
+    fn lists_only_owned_nonempty_pairs_and_marks_active() {
+        let root = std::env::temp_dir().join(format!("linsend-list-{}-{}", std::process::id(), util::now_ms()));
+        let nested = root.join("folder");
+        std::fs::create_dir_all(&nested).unwrap();
+        let resident = owned_checkpoint(&root, "resident.bin", b"hello");
+        let nested_target = owned_checkpoint(&nested, "nested.bin", b"world!");
+        // A user-created orphan .part or a zero-byte file is not an owned checkpoint.
+        std::fs::write(root.join("orphan.part"), b"leave me alone").unwrap();
+        let empty = owned_checkpoint(&root, "empty.bin", b"");
+        let mut reserved = HashSet::new();
+        reserved.insert(resident.clone());
+        let mut rows = list_partials_in(&root, &reserved);
+        rows.sort_by(|a, b| a.target.cmp(&b.target));
+        assert_eq!(rows.len(), 2);
+        let active = rows.iter().find(|r| Path::new(&r.target) == resident).unwrap();
+        assert!(active.active);
+        assert_eq!((active.name.as_str(), active.received, active.size), ("原始文件名.bin", 5, 100));
+        let idle = rows.iter().find(|r| Path::new(&r.target) == nested_target).unwrap();
+        assert!(!idle.active);
+        assert_eq!((idle.received, idle.size), (6, 100));
+        assert!(!rows.iter().any(|r| Path::new(&r.target) == empty));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deletes_only_idle_owned_checkpoint_and_never_final_target() {
+        let root = std::env::temp_dir().join(format!("linsend-delete-{}-{}", std::process::id(), util::now_ms()));
+        std::fs::create_dir_all(&root).unwrap();
+        let idle = owned_checkpoint(&root, "idle.bin", b"partial-data");
+        let active = owned_checkpoint(&root, "active.bin", b"in-flight");
+        // Already completed file with a coincidental .part filename must not be touched.
+        let unrelated = root.join("keep.txt");
+        std::fs::write(&unrelated, b"user data").unwrap();
+        let mut reserved = HashSet::new();
+        reserved.insert(active.clone());
+        assert_eq!(delete_partial_in(&root, &idle, &reserved).unwrap(), 12);
+        assert!(!PathBuf::from(format!("{}.part", idle.to_string_lossy())).exists());
+        assert!(!PathBuf::from(format!("{}.part.meta", idle.to_string_lossy())).exists());
+        assert!(delete_partial_in(&root, &idle, &reserved).is_err());
+        assert!(delete_partial_in(&root, &active, &reserved).is_err());
+        assert!(PathBuf::from(format!("{}.part", active.to_string_lossy())).exists());
+        assert!(PathBuf::from(format!("{}.part.meta", active.to_string_lossy())).exists());
+        assert!(unrelated.exists());
+        assert!(delete_partial_in(&root, &unrelated, &reserved).is_err());
+        assert!(unrelated.exists());
+        // Renderer-controlled target cannot escape the configured receive directory.
+        let outside = std::env::temp_dir().join(format!("linsend-outside-{}.bin", util::now_ms()));
+        std::fs::write(format!("{}.part", outside.to_string_lossy()), b"outside").unwrap();
+        std::fs::write(format!("{}.part.meta", outside.to_string_lossy()), b"{}").unwrap();
+        assert!(delete_partial_in(&root, &outside, &reserved).is_err());
+        assert!(PathBuf::from(format!("{}.part", outside.to_string_lossy())).exists());
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_file(format!("{}.part", outside.to_string_lossy()));
+        let _ = std::fs::remove_file(format!("{}.part.meta", outside.to_string_lossy()));
+    }
+
+    #[test]
+    fn maps_storage_exhaustion_without_hiding_other_io_errors() {
+        for code in [28, 39, 112, 122] {
+            let err = std::io::Error::from_raw_os_error(code);
+            assert!(storage_io_message(&err).contains("磁盘空间不足"));
+            assert!(storage_io_message(&err).contains("保留断点"));
+        }
+        let other = std::io::Error::from_raw_os_error(5);
+        assert!(!storage_io_message(&other).contains("磁盘空间不足"));
     }
 }

@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.9**：`LanSend_1.7.9_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9) 的 Assets 中）
-- **安卓 1.10.10**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9)）
+- **Windows 1.7.10**：`LanSend_1.7.10_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10) 的 Assets 中）
+- **安卓 1.10.10**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10)）
   - `LanShare-1.10.10-arm64-v8a.apk` — 47.1 MB，绝大多数手机
   - `LanShare-1.10.10-armeabi-v7a.apk` — 39.7 MB，老 32 位设备
   - `LanShare-1.10.10-x86_64.apk` — 49.5 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.9 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.9) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.10。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.10 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.10。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -66,7 +66,17 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 底部留白按「坞 + 导航行」最高态计算，设置页底部卡片不再被压住 | — | ✅ 1.4.1 |
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 
-## 当前版本（桌面端 1.7.9 / 安卓端 1.10.10）
+## 当前版本（桌面端 1.7.10 / 安卓端 1.10.10）
+
+### 桌面端 1.7.10 · 更顺手的文件操作与更可靠的续传
+
+- 离线设备右键可“清空聊天记录”或“删除设备”；清空只影响该设备的会话，删除会从设备列表和本机历史中移除，文件本身不受影响。
+- 会话内已完成的普通文件或图片右键可选择“打开”“打开所在文件夹”“删除文件”；删除先确认，再从磁盘移除并更新本机会话，不会远程删除对方设备上的文件。
+- 传输历史新增“清空历史”和每条记录的“删除”。历史中的删除只移除本机记录，不改动磁盘文件，也不会误删聊天文字或未完成的传输。
+- 传输历史增加“断点任务”面板，可查看到期规则、已下载大小、进度和活跃状态，并按任务删除或批量清理未完成分片；正在接收的任务不会被批量清理。
+- 发送前先检查接收端目标磁盘的可用空间，不足时明确提示并保留已有断点；接收写入失败区分磁盘不足与普通 I/O 错误，修复失败后保留的分片无法继续识别、发送端取消后误自动重试等问题。
+- 发送中断后，仅对可恢复的网络/连接类错误自动退避重试，最多 8 次，逐步延长等待时间；取消发送、拒绝接收、PIN 错误、源文件不存在或磁盘不足不进入自动循环，仍可手动重试。
+- 保留实时传输速度与剩余时间；网络地址变化时自动刷新附近设备。托盘菜单补齐“刷新附近设备”和“打开接收文件夹”，点击接收通知可回到对应会话。
 
 ### 桌面端 1.7.9 · 可操作的服务状态、三档动效与托盘提示
 

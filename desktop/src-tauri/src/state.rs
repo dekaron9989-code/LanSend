@@ -117,6 +117,9 @@ pub struct AppState {
     pub uploads: Mutex<HashSet<(String, String)>>,
     /// Running outgoing messages that can be paused/resumed or canceled.
     pub send_controls: Mutex<HashMap<String, Arc<SendControl>>>,
+    /// In-memory auto-resume backoff budgets, keyed by outgoing message id.
+    /// Deliberately not persisted: a restart re-evaluates fresh retryable tasks.
+    pub resume_attempts: Mutex<HashMap<String, (u32, std::time::Instant)>>,
     /// 每个 IP 的 PIN 失败次数与最近失败时间
     pub pin_attempts: Mutex<HashMap<String, (u32, std::time::Instant)>>,
 }
@@ -145,6 +148,7 @@ impl AppState {
             reservations: Mutex::new(HashSet::new()),
             uploads: Mutex::new(HashSet::new()),
             send_controls: Mutex::new(HashMap::new()),
+            resume_attempts: Mutex::new(HashMap::new()),
             pin_attempts: Mutex::new(HashMap::new()),
         })
     }

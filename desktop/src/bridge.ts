@@ -6,6 +6,8 @@ import type {
   Diagnosis,
   IncomingRequest,
   Message,
+  PartialCleanup,
+  PartialTransfer,
   ScanProgress,
   SelfView,
   Snapshot,
@@ -65,6 +67,9 @@ export const api = {
   openPath: (path: string) => call<void>("cmd_open_path", { path }),
   revealPath: (path: string) => call<void>("cmd_reveal_path", { path }),
   refresh: () => call<void>("cmd_refresh"),
+  listPartials: () => call<PartialTransfer[]>("cmd_list_partials"),
+  deletePartial: (target: string) => call<PartialCleanup>("cmd_delete_partial", { target }),
+  clearPartials: () => call<PartialCleanup>("cmd_clear_partials"),
   clipHistory: () => call<ClipItem[]>("cmd_clip_history"),
   resetDefaults: () => call<SelfView>("cmd_reset_defaults"),
   setTitlebar: (theme: "light" | "dark", caption: string, foreground: string, overlay = false) =>
@@ -113,6 +118,10 @@ export const events = {
     listen<ScanProgress>("scan", (e) => cb(e.payload)) as Promise<UnlistenFn>,
   onUpdateProgress: (cb: (p: UpdateProgress) => void) =>
     listen<UpdateProgress>("update-progress", (e) => cb(e.payload)) as Promise<UnlistenFn>,
+  onOpenConversation: (cb: (payload: { deviceId: string; kind: string }) => void) =>
+    listen<{ deviceId: string; kind: string }>("open-conversation", (e) => cb(e.payload)) as Promise<UnlistenFn>,
+  onNetworkChanged: (cb: (ips: string[]) => void) =>
+    listen<{ ips: string[] }>("network-changed", (e) => cb(e.payload.ips)) as Promise<UnlistenFn>,
 };
 
 /** 十进制单位（1 KB = 1000 B），跟 Windows 资源管理器、手机上的显示一致 */

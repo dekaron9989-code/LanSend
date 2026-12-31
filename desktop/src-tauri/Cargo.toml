@@ -1,6 +1,6 @@
 [package]
 name = "linsend"
-version = "1.7.9"
+version = "1.7.10"
 description = "邻传 - 局域网聊天式文件互传（LocalSend 协议二次开发）"
 authors = ["LinSend"]
 edition = "2021"
@@ -47,6 +47,9 @@ socket2 = "0.5"
 dirs = "5"
 urlencoding = "2"
 x509-parser = { version = "0.18.1", features = ["verify"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8.1"
 
 [profile.release]
 opt-level = "s"

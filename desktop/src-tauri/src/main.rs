@@ -13,6 +13,7 @@ mod util;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager, State};
 
@@ -94,6 +95,7 @@ fn main() {
                     let _ = w.set_focus();
                 }
             }
+            let bg = state.clone();
             tauri::async_runtime::spawn(async move {
                 debug_log("service task start");
                 let tls_config = match tls::ensure_cert(&state.data_dir) {
@@ -120,6 +122,8 @@ fn main() {
                 // 剪贴板同步已下线（v1.2）：不再轮询系统剪贴板，改为「复制文件 → Ctrl+V 发送」
             });
             setup_tray(app)?;
+            tauri::async_runtime::spawn(network_watchdog(bg.clone()));
+            tauri::async_runtime::spawn(auto_resume_supervisor(bg));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -172,6 +176,9 @@ fn main() {
             cmd_open_path,
             cmd_reveal_path,
             cmd_refresh,
+            cmd_list_partials,
+            cmd_delete_partial,
+            cmd_clear_partials,
             cmd_clip_history,
             cmd_reset_defaults,
             cmd_set_titlebar,
@@ -245,8 +252,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let refresh = MenuItem::with_id(app, "refresh", "刷新附近设备", true, None::<&str>)?;
+    let downloads = MenuItem::with_id(app, "downloads", "打开接收文件夹", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出 LanSend", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &refresh, &downloads, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("linsend-tray")
         .tooltip("LanSend · 局域网互传")
@@ -256,6 +265,19 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             debug_log(&format!("tray menu: {}", event.id.as_ref()));
             match event.id.as_ref() {
                 "show" => show_main(app),
+                "refresh" => {
+                    if let Some(st) = app.try_state::<Arc<AppState>>() {
+                        tauri::async_runtime::spawn(refresh_now(st.inner().clone()));
+                    }
+                }
+                "downloads" => {
+                    use tauri_plugin_opener::OpenerExt;
+                    if let Some(st) = app.try_state::<Arc<AppState>>() {
+                        let dir = tauri::async_runtime::block_on(st.settings.read()).download_dir.clone();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = app.opener().open_path(dir, None::<&str>);
+                    }
+                }
                 "quit" => request_exit(app),
                 _ => {}
             }
@@ -376,6 +398,39 @@ mod exit_tests {
         assert!(begin_exit(&flag));
         assert!(!begin_exit(&flag));
         assert!(!begin_exit(&flag));
+    }
+
+    #[test]
+    fn resume_backoff_is_bounded_and_grows() {
+        let seconds: Vec<u64> = (0..10).map(|n| resume_backoff(n).as_secs()).collect();
+        assert_eq!(seconds, vec![5, 10, 20, 40, 60, 60, 60, 60, 60, 60]);
+    }
+
+    #[test]
+    fn only_transient_transport_errors_are_auto_resume_eligible() {
+        for text in [
+            "上次传输被中断",
+            "对方忙碌中，请稍后再试",
+            "网络连接中断，将自动续传",
+            "error sending request for url (https://192.168.1.2:53317)",
+        ] {
+            assert!(retryable_transfer_error(text), "{text}");
+        }
+        for text in [
+            "",
+            "接收端磁盘空间不足，请释放空间后重试（已保留断点）",
+            "需要 PIN 码：对方开启了接收保护",
+            "文件校验失败：对端 SHA-256 与本地不一致",
+            "对方拒绝接收",
+            "超出接收端限制",
+            "源文件已经不在了: a.bin",
+            "传输失败 (401 Unauthorized)",
+        ] {
+            assert!(!retryable_transfer_error(text), "{text}");
+        }
+        assert_eq!(normalize_transfer_error("connection reset by peer"), "网络连接中断，将自动续传");
+        assert!(!normalize_transfer_error("peer refused: policy").contains("自动续传"));
+        assert!(normalize_transfer_error("需要 PIN").contains("PIN"));
     }
 }
 
@@ -845,6 +900,47 @@ async fn cmd_send_files(
 }
 
 /// 把 entries 里的文件按 3 并发发给对方（prepare-upload → upload，支持续传）。
+/// Only transient transport failures (and a receiver restarting/being busy)
+/// enter auto-resume. Refusals, PIN prompts, checksum errors, missing source
+/// files and full disks remain explicit manual actions, so we never loop on a
+/// request the user or the peer has already rejected.
+fn retryable_transfer_error(detail: &str) -> bool {
+    let text = detail.trim();
+    if text.is_empty() {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    if [
+        "需要 pin", "拒绝接收", "校验失败", "超出接收端限制", "磁盘空间不足",
+        "服务端没给出", "没返回会话", "源文件", "不存在",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+    {
+        return false;
+    }
+    if text == "上次传输被中断" || text.contains("对方忙碌中") {
+        return true;
+    }
+    [
+        "error sending request", "timed out", "timeout", "connection", "closed",
+        "reset", "broken pipe", "unexpected eof", "failed to lookup", "dns error",
+        "network", "socket", "channel closed", "no route to host", "forcibly closed",
+        // Retained historical/normalised errors are shown in Chinese.
+        "网络连接中断", "连接中断", "连接断开", "传输被中断",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+fn normalize_transfer_error(detail: &str) -> String {
+    if retryable_transfer_error(detail) && detail.is_ascii() {
+        "网络连接中断，将自动续传".into()
+    } else {
+        detail.to_string()
+    }
+}
+
 async fn send_files_inner(
     st: &Arc<AppState>,
     dev: &Device,
@@ -926,8 +1022,9 @@ async fn send_files_inner(
     let prepared = match client::prepare_upload(dev, &req, pin.as_deref()).await {
         Ok(p) => p,
         Err(e) => {
-            let detail = e.to_string();
-            let needs_pin = pin_required(&detail);
+            let raw_detail = e.to_string();
+            let detail = normalize_transfer_error(&raw_detail);
+            let needs_pin = pin_required(&raw_detail);
             let did = dev.id.clone();
             let mid = msg_id.to_string();
             let canceled = control.is_cancelled();
@@ -944,7 +1041,7 @@ async fn send_files_inner(
             st.send_controls.lock().await.remove(msg_id);
             if canceled { return Ok(()); }
             return if needs_pin {
-                Err(pin_marker(msg_id, &detail))
+                Err(pin_marker(msg_id, &raw_detail))
             } else {
                 Err(detail)
             };
@@ -966,6 +1063,7 @@ async fn send_files_inner(
             }
         })
         .await;
+        st.send_controls.lock().await.remove(msg_id);
         return Ok(());
     }
 
@@ -1060,7 +1158,8 @@ async fn send_files_inner(
         return Ok(());
     }
 
-    if let Some(detail) = first_err {
+    if let Some(raw_detail) = first_err {
+        let detail = normalize_transfer_error(&raw_detail);
         let did = dev.id.clone();
         let mid = msg_id.to_string();
         let err_c = detail.clone();
@@ -1118,6 +1217,9 @@ async fn cmd_retry_send(
     pin: Option<String>,
 ) -> Result<Message, String> {
     let st = state.inner().clone();
+    if st.send_controls.lock().await.contains_key(&message_id) {
+        return Err("这条消息正在传输中".into());
+    }
     let dev = get_device(&st, &device_id).await?;
     let msg = st
         .messages_for(&device_id)
@@ -1125,6 +1227,25 @@ async fn cmd_retry_send(
         .into_iter()
         .find(|m| m.id == message_id)
         .ok_or_else(|| "这条消息不存在".to_string())?;
+
+    retry_send_impl(&st, &dev, &msg, pin).await?;
+    Ok(st
+        .messages_for(&device_id)
+        .await
+        .into_iter()
+        .find(|m| m.id == message_id)
+        .unwrap_or(msg))
+}
+
+/// Reuse the existing message id and already-completed files. Shared by the
+/// manual retry button and the automatic resume supervisor.
+async fn retry_send_impl(
+    st: &Arc<AppState>,
+    dev: &Device,
+    msg: &Message,
+    pin: Option<String>,
+) -> Result<(), String> {
+    let message_id = msg.id.clone();
 
     let mut entries: Vec<(String, PathBuf, u64, String)> = Vec::new();
     for f in msg.files.iter() {
@@ -1142,7 +1263,7 @@ async fn cmd_retry_send(
     }
     debug_log(&format!("cmd_retry_send msg={message_id} files={}", entries.len()));
 
-    st.update_message(&device_id, &message_id, |m| {
+    st.update_message(&msg.device_id, &message_id, |m| {
         m.state = "sending".into();
         m.err = String::new();
         for f in m.files.iter_mut() {
@@ -1170,13 +1291,7 @@ async fn cmd_retry_send(
         None
     };
 
-    send_files_inner(&st, &dev, &message_id, entries, retry_preview, pin).await?;
-    Ok(st
-        .messages_for(&device_id)
-        .await
-        .into_iter()
-        .find(|m| m.id == message_id)
-        .unwrap_or(msg))
+    send_files_inner(st, dev, &message_id, entries, retry_preview, pin).await
 }
 
 /// LocalSend 1.19（协议 2.2）起，`fileType` 传的是 **MIME**（`text/plain`、`image/png`…），
@@ -1529,9 +1644,9 @@ async fn cmd_reveal_path(app: AppHandle, path: String) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
-async fn cmd_refresh(state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    let st = state.inner().clone();
+/// Announce on every current interface and re-register known peers. Safe to
+/// call from the UI, tray shortcut and interface-change watchdog.
+pub(crate) async fn refresh_now(st: Arc<AppState>) {
     let mut info = st.info_snapshot().await;
     info.announce = Some(true);
     if let Ok(payload) = serde_json::to_vec(&info) {
@@ -1553,7 +1668,142 @@ async fn cmd_refresh(state: State<'_, Arc<AppState>>) -> Result<(), String> {
             });
         }
     }
+}
+
+#[tauri::command]
+async fn cmd_refresh(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    refresh_now(state.inner().clone()).await;
     Ok(())
+}
+
+/// The multicast receive socket is bound to the interfaces present at start.
+/// A fresh outbound announcement on each current interface plus registration
+/// of known peers makes Wi-Fi/Ethernet/USB-hotspot switches converge without
+/// requiring a restart. Poll local addresses (cheap, no packets) every 3 s.
+async fn network_watchdog(st: Arc<AppState>) {
+    fn current() -> Vec<String> {
+        let mut ips = util::local_ips();
+        ips.sort();
+        ips.dedup();
+        ips
+    }
+    let mut previous = current();
+    loop {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let next = current();
+        if next.is_empty() || next == previous {
+            continue;
+        }
+        debug_log(&format!("network changed {previous:?} -> {next:?}"));
+        previous = next.clone();
+        refresh_now(st.clone()).await;
+        st.emit("network-changed", serde_json::json!({ "ips": next }));
+    }
+}
+
+const RESUME_MAX_ATTEMPTS: u32 = 8;
+
+fn resume_backoff(previous_attempts: u32) -> Duration {
+    let secs = 5u64.saturating_mul(1u64 << previous_attempts.min(4));
+    Duration::from_secs(secs.min(60))
+}
+
+/// Resume interrupted outgoing file transfers once their peer is online again.
+/// No attempt is consumed while the peer is offline. A small persisted history
+/// is enough: the protocol's prepare-upload returns the server's durable
+/// byte offset, and already completed files in a batch are skipped.
+async fn auto_resume_supervisor(st: Arc<AppState>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tick.tick().await;
+        let candidates: Vec<(Device, Message)> = {
+            let messages = st.messages.read().await;
+            let devices = st.devices.read().await;
+            messages
+                .iter()
+                .flat_map(|(device_id, list)| {
+                    let device = devices.get(device_id).filter(|d| d.online);
+                    list.iter().filter_map(move |m| {
+                        let has_remaining = m
+                            .files
+                            .iter()
+                            .any(|f| f.status != "done" && Path::new(&f.path).is_file());
+                        let eligible = m.dir == "out"
+                            && m.state == "failed"
+                            && (m.kind == "file" || m.kind == "text")
+                            && !m.files.is_empty()
+                            && has_remaining
+                            && retryable_transfer_error(&m.err);
+                        eligible.then(|| device.cloned().map(|d| (d, m.clone())))?
+                    })
+                })
+                .collect()
+        };
+        for (dev, msg) in candidates {
+            if st.send_controls.lock().await.contains_key(&msg.id) {
+                continue;
+            }
+            let allowed = {
+                let attempts = st.resume_attempts.lock().await;
+                match attempts.get(&msg.id) {
+                    Some((n, at)) if *n >= RESUME_MAX_ATTEMPTS || at.elapsed() < resume_backoff(*n) => false,
+                    _ => true,
+                }
+            };
+            if !allowed {
+                continue;
+            }
+            {
+                let mut attempts = st.resume_attempts.lock().await;
+                let entry = attempts.entry(msg.id.clone()).or_insert((0, std::time::Instant::now()));
+                entry.0 += 1;
+                entry.1 = std::time::Instant::now();
+            }
+            // Reserve the active slot before awaiting so a concurrent manual
+            // retry/cancel cannot start a duplicate upload.
+            st.send_controls
+                .lock()
+                .await
+                .insert(msg.id.clone(), Arc::new(state::SendControl::default()));
+            debug_log(&format!(
+                "auto-resume msg={} device={} files={}",
+                msg.id, dev.alias, msg.files.len()
+            ));
+            let result = retry_send_impl(&st, &dev, &msg, None).await;
+            st.send_controls.lock().await.remove(&msg.id);
+            match result {
+                Ok(()) => {
+                    st.resume_attempts.lock().await.remove(&msg.id);
+                    debug_log(&format!("auto-resume completed msg={}", msg.id));
+                }
+                Err(e) => debug_log(&format!("auto-resume failed msg={}: {e}", msg.id)),
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn cmd_list_partials(state: State<'_, Arc<AppState>>) -> Result<Vec<PartialTransfer>, String> {
+    Ok(api::list_partials(state.inner()).await)
+}
+
+#[tauri::command]
+async fn cmd_delete_partial(state: State<'_, Arc<AppState>>, target: String) -> Result<PartialCleanup, String> {
+    let st = state.inner().clone();
+    let dir = PathBuf::from(st.settings.read().await.download_dir.clone());
+    let reserved = st.reservations.lock().await.clone();
+    let freed = tokio::task::spawn_blocking(move || {
+        api::delete_partial_in(&dir, Path::new(&target), &reserved)
+    })
+    .await
+    .map_err(|e| format!("清理断点任务失败：{e}"))??;
+    Ok(PartialCleanup { removed: 1, freed })
+}
+
+#[tauri::command]
+async fn cmd_clear_partials(state: State<'_, Arc<AppState>>) -> Result<PartialCleanup, String> {
+    Ok(api::clear_partials(state.inner()).await)
 }
 
 #[tauri::command]

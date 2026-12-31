@@ -1550,6 +1550,7 @@ export function HistoryModal({
   onReveal,
   onDelete,
   onClear,
+  onManagePartials,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -1559,6 +1560,7 @@ export function HistoryModal({
   onReveal: (p: string) => void;
   onDelete: (deviceId: string, messageId: string, fileId: string) => void;
   onClear: () => void;
+  onManagePartials: () => void;
 }) {
   const [filter, setFilter] = useState<"all" | "in" | "out">("all");
   const [category, setCategory] = useState<HistoryCategory>("all");
@@ -1616,6 +1618,7 @@ export function HistoryModal({
             <button
               key={k}
               type="button"
+              aria-pressed={filter === k}
               onClick={() => setFilter(k)}
               className={[
                 "h-7 px-3 rounded-full text-[12px] transition-colors",
@@ -1630,8 +1633,17 @@ export function HistoryModal({
           <Button
             size="sm"
             variant="flat"
+            className="ml-auto h-7 min-w-0 gap-1.5 bg-transparent px-2.5 text-[11.5px] text-ink-soft"
+            startContent={<IconHistory size={12} />}
+            onPress={onManagePartials}
+          >
+            断点任务
+          </Button>
+          <Button
+            size="sm"
+            variant="flat"
             isDisabled={allRows.length === 0}
-            className="ml-auto h-7 min-w-0 px-2.5 bg-transparent text-[11.5px] text-danger data-[disabled=true]:opacity-40"
+            className="h-7 min-w-0 px-2.5 bg-transparent text-[11.5px] text-danger data-[disabled=true]:opacity-40"
             startContent={<IconTrash size={12} />}
             onPress={onClear}
           >
@@ -1691,7 +1703,7 @@ export function HistoryModal({
                 </span>
               </span>
               <span className="flex items-center gap-0.5 shrink-0">
-                <Button title="打开"
+                <Button title="打开" aria-label={`打开 ${r.name}`}
                     isIconOnly
                     size="sm"
                     variant="light"
@@ -1701,7 +1713,7 @@ export function HistoryModal({
                     <IconFolderOpen size={14} />
                   </Button>
                 
-                <Button title="在文件夹中显示"
+                <Button title="在文件夹中显示" aria-label={`在文件夹中显示 ${r.name}`}
                     isIconOnly
                     size="sm"
                     variant="light"

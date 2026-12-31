@@ -137,6 +137,26 @@ pub struct MsgFile {
     pub status: String, // pending | sending | done | failed
 }
 
+/// A resumable incoming checkpoint retained by this app. `target` is the
+/// original output path; the bytes on disk live in `<target>.part`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PartialTransfer {
+    pub target: String,
+    pub name: String,
+    pub size: u64,
+    pub received: u64,
+    pub modified_ms: i64,
+    pub active: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PartialCleanup {
+    pub removed: usize,
+    pub freed: u64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Message {

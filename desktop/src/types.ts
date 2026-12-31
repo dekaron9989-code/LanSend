@@ -123,3 +123,16 @@ export type UpdateInfo = {
 };
 
 export type UpdateProgress = { received: number; total: number };
+
+/** An unfinished incoming file retained for protocol resume. */
+export type PartialTransfer = {
+  target: string;
+  name: string;
+  size: number;
+  received: number;
+  modifiedMs: number;
+  /** True while an accepted upload still owns this checkpoint; cannot delete. */
+  active: boolean;
+};
+
+export type PartialCleanup = { removed: number; freed: number };

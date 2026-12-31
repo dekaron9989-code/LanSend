@@ -265,6 +265,10 @@ pub async fn prepare_upload(
         Err(anyhow!("对方拒绝接收"))
     } else if status == reqwest::StatusCode::CONFLICT {
         Err(anyhow!("对方忙碌中，请稍后再试"))
+    } else if status == reqwest::StatusCode::INSUFFICIENT_STORAGE {
+        Err(anyhow!("接收端磁盘空间不足，请释放空间后重试（已保留断点）"))
+    } else if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
+        Err(anyhow!("对端拒绝：文件超出接收端限制"))
     } else {
         Err(anyhow!("请求被拒绝 ({})", status))
     }
@@ -386,6 +390,9 @@ pub async fn upload_file(
         }
         if code.as_u16() == 409 {
             return Err(anyhow!("对方忙碌中，请稍后再试"));
+        }
+        if code == reqwest::StatusCode::INSUFFICIENT_STORAGE {
+            return Err(anyhow!("接收端磁盘空间不足，请释放空间后重试（已保留断点）"));
         }
         if detail.trim().is_empty() {
             return Err(anyhow!("传输失败 ({code})"));
