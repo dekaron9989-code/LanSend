@@ -50,7 +50,7 @@ class ProgressPage extends StatefulWidget {
   State<ProgressPage> createState() => _ProgressPageState();
 }
 
-class _ProgressPageState extends State<ProgressPage> with Refena {
+class _ProgressPageState extends State<ProgressPage> with Refena, WidgetsBindingObserver {
   int _totalBytes = double.maxFinite.toInt();
   int _lastRemainingTimeUpdate = 0; // millis since epoch
   String? _remainingTime;
@@ -62,6 +62,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   int _finishCounter = 3;
   Timer? _finishTimer;
   Timer? _wakelockPlusTimer;
+  bool _foreground = true;
 
   bool _advanced = false;
 
@@ -72,6 +73,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   @override
   void initState() {
     super.initState();
+    _foreground = WidgetsBinding.instance.lifecycleState == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
 
     // init
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -96,23 +99,6 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
         });
       }
 
-      if (ref.read(settingsProvider).autoFinish) {
-        _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-          // an empty iterable (session already removed) also counts as finished
-          final finished = ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
-          if (finished) {
-            if (_finishCounter == 1) {
-              timer.cancel();
-              _exit(closeSession: true);
-            } else {
-              setState(() {
-                _finishCounter--;
-              });
-            }
-          }
-        });
-      }
-
       setState(() {
         final receiveSession = ref.read(serverProvider)?.session;
         if (receiveSession != null) {
@@ -133,6 +119,50 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
         _totalBytes = _files.where((f) => _selectedFiles.contains(f.id)).fold(0, (prev, curr) => prev + curr.size);
       });
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    if (!foreground) {
+      // Do not wake the UI once per second while the page is invisible.
+      // The countdown resumes from three seconds when the page is visible again.
+      _finishTimer?.cancel();
+      _finishTimer = null;
+      _finishCounter = 3;
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _syncAutoFinish({required bool finished}) {
+    final enabled = _foreground && ref.read(settingsProvider).autoFinish && finished;
+    if (!enabled) {
+      _finishTimer?.cancel();
+      _finishTimer = null;
+      _finishCounter = 3;
+      return;
+    }
+    if (_finishTimer != null) return;
+    // Only tick once the transfer is actually complete. An active or empty
+    // session must not keep a one-second UI timer alive.
+    _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || !_foreground) {
+        timer.cancel();
+        _finishTimer = null;
+        _finishCounter = 3;
+        return;
+      }
+      if (_finishCounter <= 1) {
+        timer.cancel();
+        _finishTimer = null;
+        _exit(closeSession: true);
+      } else {
+        setState(() => _finishCounter--);
+      }
     });
   }
 
@@ -180,6 +210,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
     _finishTimer?.cancel();
     _wakelockPlusTimer?.cancel();
@@ -248,6 +279,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     }
 
     final finishedCount = transferNotifier.getStatuses(widget.sessionId).where((s) => s == FileStatus.finished).length;
+    _syncAutoFinish(finished: transferNotifier.getStatuses(widget.sessionId).isFinishedOrSkipped);
 
     return PopScope(
       onPopInvokedWithResult: (didPop, result) {

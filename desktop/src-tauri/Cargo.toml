@@ -1,6 +1,6 @@
 [package]
 name = "linsend"
-version = "1.7.10"
+version = "1.7.11"
 description = "邻传 - 局域网聊天式文件互传（LocalSend 协议二次开发）"
 authors = ["LinSend"]
 edition = "2021"

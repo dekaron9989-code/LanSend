@@ -47,20 +47,37 @@ class _LsReceiveTabState extends State<LsReceiveTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  ls.isPixel
+                      ? 'LANSHARE_'
+                      : ls.isNeon
+                      ? '// LANSHARE'
+                      : 'LANSHARE',
+                  style: TextStyle(
+                    color: ls.accent,
+                    fontSize: ls.isPixel ? 8.5 : 9,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: ls.isNeon ? 1.5 : 1.8,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 1),
                 Row(
                   children: [
                     Text(
                       '接收',
                       style: TextStyle(
                         color: ls.text,
-                        fontSize: ls.isPixel ? 22 : 24,
-                        fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
+                        fontSize: ls.isPixel ? 22 : 30,
+                        fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w800,
                         height: 1.15,
                         letterSpacing: ls.isNeon
                             ? 2
                             : ls.isPixel
                             ? 1
-                            : 0,
+                            : ls.isXuan
+                            ? 1.4
+                            : -0.4,
                       ),
                     ),
                     if (ls.isPixel)

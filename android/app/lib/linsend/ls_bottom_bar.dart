@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/linsend/ls_ui/ls_ui.dart';
+import 'package:localsend_app/linsend/ls_nav_dock.dart';
 import 'package:localsend_app/linsend/ls_l10n.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
@@ -91,6 +92,8 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
       _heartbeat = null;
     } else if (mounted) {
       // 回前台：重新 build 一次，由 _syncHeartbeat 按是否有任务决定是否重启
+      // 丢弃后台期间的时间跨度，避免第一帧用旧采样算出失真的低速度。
+      _sessionId = null;
       setState(() {});
     }
   }
@@ -166,7 +169,7 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
       _sessionId = null;
       _speed = 0;
       return _measured(
-        LsNavBar(
+        LsNavDock(
           index: widget.index,
           unread: widget.unread,
           onChange: widget.onChange,
@@ -202,31 +205,33 @@ class _LsBottomBarState extends State<LsBottomBar> with WidgetsBindingObserver {
     final subtitle = waiting
         ? lsT(context, '等待对方接收…', 'Waiting for the recipient…')
         : _speed > 1024
-            ? '${_fmtBytes(_speed)}/s · ${_fmtRemaining(context, total, done, _speed)}'
-            : lsT(context, '正在建立连接…', 'Connecting…');
+        ? '${_fmtBytes(_speed)}/s · ${_fmtRemaining(context, total, done, _speed)}'
+        : lsT(context, '正在建立连接…', 'Connecting…');
 
     // 第二版稿子的形态：任务坞浮在导航行上方，导航行本身收缩成一条文字行
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return _measured(Container(
-      padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom + (bottom > 0 ? 8 : 14)),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LsTaskDock(
-            title: title,
-            subtitle: subtitle,
-            progress: waiting ? 0 : progress,
-            onCancel: () => context.ref.notifier(sendProvider).cancelSession(session.sessionId),
-          ),
-          const SizedBox(height: 8),
-          LsNavBar(
-            index: widget.index,
-            unread: widget.unread,
-            onChange: widget.onChange,
-            padding: EdgeInsets.zero,
-          ),
-        ],
+    return _measured(
+      Container(
+        padding: EdgeInsets.fromLTRB(Ls.pagePad, 6, Ls.pagePad, bottom + (bottom > 0 ? 8 : 14)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LsTaskDock(
+              title: title,
+              subtitle: subtitle,
+              progress: waiting ? 0 : progress,
+              onCancel: () => context.ref.notifier(sendProvider).cancelSession(session.sessionId),
+            ),
+            const SizedBox(height: 8),
+            LsNavDock(
+              index: widget.index,
+              unread: widget.unread,
+              onChange: widget.onChange,
+              padding: EdgeInsets.zero,
+            ),
+          ],
+        ),
       ),
-    ));
+    );
   }
 }

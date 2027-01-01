@@ -38,10 +38,10 @@ class Ls {
   static const double navSpace = 172;
 
   static LinearGradient get primaryGradient => const LinearGradient(
-        colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      );
+    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -62,10 +62,34 @@ class _NeonCornersPainter extends CustomPainter {
       ..strokeWidth = 1.8
       ..strokeCap = StrokeCap.square;
     const l = 11.0;
-    canvas.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, 0)..lineTo(size.width, 0)..lineTo(size.width, l), p);
-    canvas.drawPath(Path()..moveTo(0, size.height - l)..lineTo(0, size.height)..lineTo(l, size.height), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, size.height)..lineTo(size.width, size.height)..lineTo(size.width, size.height - l), p);
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, l)
+        ..lineTo(0, 0)
+        ..lineTo(l, 0),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width - l, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(size.width, l),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, size.height - l)
+        ..lineTo(0, size.height)
+        ..lineTo(l, size.height),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width - l, size.height)
+        ..lineTo(size.width, size.height)
+        ..lineTo(size.width, size.height - l),
+      p,
+    );
   }
 
   @override
@@ -100,7 +124,9 @@ class _SegmentedBar extends StatelessWidget {
                     : BoxDecoration(
                         color: i < lit ? (i.isEven ? LsColor.neonCyan : const Color(0xFF7A4DFF)) : LsColor.neonCyan.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(2),
-                        boxShadow: i < lit ? [BoxShadow(color: (i.isEven ? LsColor.neonCyan : const Color(0xFF7A4DFF)).withValues(alpha: 0.45), blurRadius: 6)] : null,
+                        boxShadow: i < lit
+                            ? [BoxShadow(color: (i.isEven ? LsColor.neonCyan : const Color(0xFF7A4DFF)).withValues(alpha: 0.45), blurRadius: 6)]
+                            : null,
                       ),
               ),
             ),
@@ -205,8 +231,9 @@ class LsCard extends StatelessWidget {
         padding: effectivePadding,
         decoration: BoxDecoration(
           color: color ?? ls.surface,
-          borderRadius: BorderRadius.circular(Ls.rLg),
+          borderRadius: BorderRadius.circular(ls.cardRadius),
           border: Border.all(color: ls.line),
+          boxShadow: ls.cardShadow,
         ),
         child: child,
       );
@@ -473,21 +500,21 @@ class LsIconButton extends StatelessWidget {
         onTap: onPressed,
         behavior: HitTestBehavior.opaque,
         child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: borderColor, width: borderWidth),
-          boxShadow: shadow,
-        ),
-        alignment: Alignment.center,
-        child: busy
-            ? Padding(
-                padding: EdgeInsets.all(size * 0.3),
-                child: CircularProgressIndicator(strokeWidth: 2, color: ls.accent),
-              )
-            : Icon(icon, size: size * 0.48, color: iconColor),
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: borderColor, width: borderWidth),
+            boxShadow: shadow,
+          ),
+          alignment: Alignment.center,
+          child: busy
+              ? Padding(
+                  padding: EdgeInsets.all(size * 0.3),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: ls.accent),
+                )
+              : Icon(icon, size: size * 0.48, color: iconColor),
         ),
       ),
     );
@@ -646,7 +673,13 @@ class LsSwitchRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
     final compact = LsPersonalizationScope.of(context).compactDensity;
-    final active = ls.isPixel ? LsColor.pixelBlue : ls.isHolo ? LsColor.holoInk : ls.isNeon ? LsColor.neonCyan : ls.accent;
+    final active = ls.isPixel
+        ? LsColor.pixelBlue
+        : ls.isHolo
+        ? LsColor.holoInk
+        : ls.isNeon
+        ? LsColor.neonCyan
+        : ls.accent;
     return Semantics(
       button: true,
       toggled: value,
@@ -654,58 +687,156 @@ class LsSwitchRow extends StatelessWidget {
       label: subtitle == null ? title : '$title. $subtitle',
       child: ExcludeSemantics(
         child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null ? null : () => onChanged!(!value),
-        child: Padding(
-      padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: ls.isPixel ? LsColor.pixelYellow : ls.isNeon ? ls.accent.withValues(alpha: 0.10) : ls.accentSoft,
-                  borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 6 : ls.isHolo ? 10 : ls.isAurora ? 12 : 10),
-                  border: ls.isPixel
-                      ? Border.all(color: LsColor.pixelInk, width: 1.8)
-                      : ls.isHolo
+          behavior: HitTestBehavior.opaque,
+          onTap: onChanged == null ? null : () => onChanged!(!value),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 3 : 5),
+            child: Row(
+              children: [
+                if (icon != null) ...[
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: ls.isPixel
+                          ? LsColor.pixelYellow
+                          : ls.isNeon
+                          ? ls.accent.withValues(alpha: 0.10)
+                          : ls.accentSoft,
+                      borderRadius: BorderRadius.circular(
+                        ls.isPixel
+                            ? 2
+                            : ls.isNeon
+                            ? 6
+                            : ls.isHolo
+                            ? 10
+                            : ls.isAurora
+                            ? 12
+                            : 10,
+                      ),
+                      border: ls.isPixel
+                          ? Border.all(color: LsColor.pixelInk, width: 1.8)
+                          : ls.isHolo
                           ? Border.all(color: LsColor.holoInk, width: 1.6)
                           : ls.isNeon
-                              ? Border.all(color: ls.accent.withValues(alpha: 0.40), width: 1)
-                              : null,
-                ),
-                child: Icon(icon, size: 17, color: ls.isPixel ? LsColor.pixelInk : ls.isNeon ? ls.accent : ls.isHolo ? LsColor.holoInk : ls.accent),
-              ),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w500, height: 1.3)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(subtitle!, style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.3)),
-                  ],
+                          ? Border.all(color: ls.accent.withValues(alpha: 0.40), width: 1)
+                          : null,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 17,
+                      color: ls.isPixel
+                          ? LsColor.pixelInk
+                          : ls.isNeon
+                          ? ls.accent
+                          : ls.isHolo
+                          ? LsColor.holoInk
+                          : ls.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                 ],
-              ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w500, height: 1.3),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle!, style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.3)),
+                      ],
+                    ],
+                  ),
+                ),
+                _LsToggle(value: value, active: active, ls: ls),
+              ],
             ),
-            Switch.adaptive(
-              value: value,
-              onChanged: onChanged,
-              activeThumbColor: active,
-              activeTrackColor: active,
-            ),
-          ],
+          ),
         ),
-        ),
-      ),
       ),
     );
   }
 
   static Color itemColor(LsColor ls) => ls.accent;
+}
+
+/// 主题开关：关闭时是描边滑轨，打开时滑轨填色、滑钮反色，始终看得清位置。
+/// 不等宽的原生 Material 开关在不同厂商 ROM 上外观差别很大，这里自己画。
+class _LsToggle extends StatelessWidget {
+  final bool value;
+  final Color active;
+  final LsColor ls;
+
+  const _LsToggle({required this.value, required this.active, required this.ls});
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = !LsMotion.of(context);
+    final radius = ls.isPixel
+        ? 3.0
+        : ls.isNeon
+        ? 8.0
+        : 15.0;
+    final thumbRadius = ls.isPixel
+        ? 2.0
+        : ls.isNeon
+        ? 5.0
+        : 11.0;
+    final onColor = ls.isNeon
+        ? const Color(0xFF04121A)
+        : ls.isPixel || ls.isHolo
+        ? Colors.white
+        : ls.bubbleOutText;
+    final hardInk = ls.isPixel || ls.isHolo;
+    return Container(
+      width: 50,
+      height: 30,
+      padding: const EdgeInsets.all(3),
+      alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: value ? active : ls.surfaceAlt,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: hardInk
+              ? ls.line
+              : value
+              ? active
+              : ls.line,
+          width: hardInk ? 1.8 : 1,
+        ),
+        boxShadow: value
+            ? [
+                BoxShadow(
+                  color: hardInk ? ls.line : active.withValues(alpha: 0.24),
+                  offset: hardInk ? const Offset(2, 2) : const Offset(0, 2),
+                  blurRadius: hardInk ? 0 : 6,
+                ),
+              ]
+            : null,
+      ),
+      child: AnimatedContainer(
+        duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: value ? onColor : ls.surface,
+          borderRadius: BorderRadius.circular(thumbRadius),
+          border: hardInk ? Border.all(color: ls.line, width: 1.4) : null,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: value ? 0.14 : 0.16),
+              blurRadius: 3,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -746,7 +877,13 @@ class LsSectionHeader extends StatelessWidget {
     } else if (ls.isNeon) {
       titleWidget = Text(
         '// $title',
-        style: TextStyle(color: ls.accent.withValues(alpha: 0.88), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.3, fontFamily: 'monospace'),
+        style: TextStyle(
+          color: ls.accent.withValues(alpha: 0.88),
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.3,
+          fontFamily: 'monospace',
+        ),
       );
     } else if (ls.isHolo) {
       titleWidget = Row(
@@ -754,7 +891,10 @@ class LsSectionHeader extends StatelessWidget {
         children: [
           const LsSparkle(size: 11, color: Color(0xFFFFE066)),
           const SizedBox(width: 5),
-          Text(title, style: const TextStyle(color: LsColor.holoInk, fontSize: 12.5, fontWeight: FontWeight.w800, letterSpacing: 0.7)),
+          Text(
+            title,
+            style: const TextStyle(color: LsColor.holoInk, fontSize: 12.5, fontWeight: FontWeight.w800, letterSpacing: 0.7),
+          ),
         ],
       );
     } else {
@@ -930,9 +1070,7 @@ class _LsProgressState extends State<LsProgress> with SingleTickerProviderStateM
     final height = widget.height;
     // Unknown progress is a real moving bar when motion is enabled. With
     // reduced motion it stays empty rather than pretending to be at 40%.
-    final effective = _unknown
-        ? (LsMotion.of(context) ? 0.12 + 0.72 * Curves.easeInOut.transform(_controller.value) : 0.0)
-        : v;
+    final effective = _unknown ? (LsMotion.of(context) ? 0.12 + 0.72 * Curves.easeInOut.transform(_controller.value) : 0.0) : v;
 
     if (ls.isPixel || ls.isNeon) {
       return _SegmentedBar(value: effective, pixel: ls.isPixel, height: (height + 4).clamp(8, 16));
@@ -1073,9 +1211,18 @@ class LsEmpty extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 18),
         child: Column(
           children: [
-            Container(width: 56, height: 56, decoration: box, child: Icon(icon, size: 26, color: iconColor)),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: box,
+              child: Icon(icon, size: 26, color: iconColor),
+            ),
             const SizedBox(height: 12),
-            Text(title, textAlign: TextAlign.center, style: TextStyle(color: ls.text, fontSize: 14.5, fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: ls.text, fontSize: 14.5, fontWeight: FontWeight.w600),
+            ),
             if (subtitle != null) ...[
               const SizedBox(height: 6),
               Text(
@@ -1159,46 +1306,56 @@ class LsListTile extends StatelessWidget {
       label: [title, if (subtitle != null) subtitle!, if (trailingText != null) trailingText!].join('. '),
       child: ExcludeSemantics(
         child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-        padding: EdgeInsets.symmetric(vertical: compact ? 6 : 8),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: boxBg,
-                borderRadius: BorderRadius.circular(radius),
-                border: boxBorder == null ? null : Border.all(color: boxBorder, width: boxBorderW),
-                boxShadow: boxShadow,
-              ),
-              child: Icon(icon, size: 18, color: iconC),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w500)),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.textDim, fontSize: 11.5)),
-                  ],
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 6 : 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: boxBg,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: boxBorder == null ? null : Border.all(color: boxBorder, width: boxBorderW),
+                    boxShadow: boxShadow,
+                  ),
+                  child: Icon(icon, size: 18, color: iconC),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: ls.text, fontSize: 14, fontWeight: FontWeight.w500),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (trailingText != null) Text(trailingText!, style: TextStyle(color: ls.textDim, fontSize: 12)),
+                if (trailing != null) trailing!,
+                if (onTap != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: ls.textDim),
                 ],
-              ),
+              ],
             ),
-            if (trailingText != null) Text(trailingText!, style: TextStyle(color: ls.textDim, fontSize: 12)),
-            if (trailing != null) trailing!,
-            if (onTap != null) ...[
-              const SizedBox(width: 4),
-              Icon(Icons.chevron_right_rounded, size: 18, color: ls.textDim),
-            ],
-          ],
+          ),
         ),
-      ),
-      ),
       ),
     );
   }
@@ -1401,7 +1558,11 @@ class LsNavBar extends StatelessWidget {
               decoration: BoxDecoration(
                 color: ls.isPixel ? LsColor.pixelRed : const Color(0xFFEF4444),
                 borderRadius: BorderRadius.circular(ls.isPixel ? 2 : 8),
-                border: ls.isPixel ? Border.all(color: LsColor.pixelInk, width: 1.5) : ls.isHolo ? Border.all(color: LsColor.holoInk, width: 1.4) : null,
+                border: ls.isPixel
+                    ? Border.all(color: LsColor.pixelInk, width: 1.5)
+                    : ls.isHolo
+                    ? Border.all(color: LsColor.holoInk, width: 1.4)
+                    : null,
               ),
               alignment: Alignment.center,
               child: Text(
@@ -1513,11 +1674,21 @@ class LsTaskDock extends StatelessWidget {
       dockRadius = 30;
       blur = true;
       dockShadow = [
-        BoxShadow(color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.1), blurRadius: 20, offset: const Offset(0, 8)),
+        BoxShadow(
+          color: Colors.black.withValues(alpha: ls.isDark ? 0.5 : 0.1),
+          blurRadius: 20,
+          offset: const Offset(0, 8),
+        ),
       ];
     }
 
-    final ringColor = ls.isPixel ? LsColor.pixelBlue : ls.isHolo ? LsColor.holoInk : ls.isNeon ? LsColor.neonCyan : ls.accent;
+    final ringColor = ls.isPixel
+        ? LsColor.pixelBlue
+        : ls.isHolo
+        ? LsColor.holoInk
+        : ls.isNeon
+        ? LsColor.neonCyan
+        : ls.accent;
 
     Widget content = Container(
       constraints: const BoxConstraints(minHeight: 70),
@@ -1547,7 +1718,10 @@ class LsTaskDock extends StatelessWidget {
                     valueColor: AlwaysStoppedAnimation(ringColor),
                   ),
                 ),
-                Text('$pct', style: TextStyle(color: ls.text, fontSize: 11.5, fontWeight: FontWeight.w700, height: 1)),
+                Text(
+                  '$pct',
+                  style: TextStyle(color: ls.text, fontSize: 11.5, fontWeight: FontWeight.w700, height: 1),
+                ),
               ],
             ),
           ),
@@ -1581,30 +1755,44 @@ class LsTaskDock extends StatelessWidget {
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: ls.isPixel ? LsColor.pixelYellow : ls.isNeon ? ls.accent.withValues(alpha: 0.10) : ls.isHolo ? Colors.white : ls.isAurora ? const Color(0xD9FFFFFF) : ls.surfaceAlt,
+                color: ls.isPixel
+                    ? LsColor.pixelYellow
+                    : ls.isNeon
+                    ? ls.accent.withValues(alpha: 0.10)
+                    : ls.isHolo
+                    ? Colors.white
+                    : ls.isAurora
+                    ? const Color(0xD9FFFFFF)
+                    : ls.surfaceAlt,
                 shape: ls.isPixel || ls.isNeon ? BoxShape.rectangle : BoxShape.circle,
                 borderRadius: ls.isPixel
                     ? BorderRadius.circular(3)
                     : ls.isNeon
-                        ? BorderRadius.circular(6)
-                        : null,
+                    ? BorderRadius.circular(6)
+                    : null,
                 border: Border.all(
                   color: ls.isPixel
                       ? LsColor.pixelInk
                       : ls.isHolo
-                          ? LsColor.holoInk
-                          : ls.isNeon
-                              ? ls.accent.withValues(alpha: 0.45)
-                              : ls.isAurora
-                                  ? Colors.white
-                                  : ls.line,
+                      ? LsColor.holoInk
+                      : ls.isNeon
+                      ? ls.accent.withValues(alpha: 0.45)
+                      : ls.isAurora
+                      ? Colors.white
+                      : ls.line,
                   width: ls.isPixel || ls.isHolo ? 2 : 1,
                 ),
               ),
               child: Icon(
                 Icons.close_rounded,
                 size: 18,
-                color: ls.isPixel ? LsColor.pixelInk : ls.isNeon ? ls.accent : ls.isHolo ? LsColor.holoInk : ls.textDim,
+                color: ls.isPixel
+                    ? LsColor.pixelInk
+                    : ls.isNeon
+                    ? ls.accent
+                    : ls.isHolo
+                    ? LsColor.holoInk
+                    : ls.textDim,
               ),
             ),
           ),
@@ -1645,31 +1833,37 @@ Future<T?> showLsSheet<T>(
   final Color sheetBg = ls.isPixel
       ? LsColor.pixelLight.surface
       : ls.isNeon
-          ? const Color(0xFF0A1122)
-          : ls.isHolo
-              ? Colors.white
-              : ls.isAurora
-                  ? const Color(0xFFF7F8FF)
-                  : ls.bg;
+      ? const Color(0xFF0A1122)
+      : ls.isHolo
+      ? Colors.white
+      : ls.isAurora
+      ? const Color(0xFFF7F8FF)
+      : ls.bg;
   final Color borderColor = ls.isPixel
       ? LsColor.pixelInk
       : ls.isHolo
-          ? LsColor.holoInk
-          : ls.isNeon
-              ? LsColor.neonCyan.withValues(alpha: 0.40)
-              : ls.isAurora
-                  ? Colors.white
-                  : ls.line;
-  final double borderWidth = ls.isPixel ? 2.2 : ls.isHolo ? 2 : ls.isNeon ? 1.4 : 1;
+      ? LsColor.holoInk
+      : ls.isNeon
+      ? LsColor.neonCyan.withValues(alpha: 0.40)
+      : ls.isAurora
+      ? Colors.white
+      : ls.line;
+  final double borderWidth = ls.isPixel
+      ? 2.2
+      : ls.isHolo
+      ? 2
+      : ls.isNeon
+      ? 1.4
+      : 1;
   final double radius = ls.isPixel
       ? 4
       : ls.isNeon
-          ? 14
-          : ls.isHolo
-              ? 26
-              : ls.isAurora
-                  ? 28
-                  : Ls.rXl;
+      ? 14
+      : ls.isHolo
+      ? 26
+      : ls.isAurora
+      ? 28
+      : Ls.rXl;
 
   return showModalBottomSheet<T>(
     context: context,
@@ -1698,13 +1892,20 @@ Future<T?> showLsSheet<T>(
                   width: 38,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: ls.isNeon ? ls.accent.withValues(alpha: 0.6) : ls.isPixel || ls.isHolo ? ls.line : ls.line,
+                    color: ls.isNeon
+                        ? ls.accent.withValues(alpha: 0.6)
+                        : ls.isPixel || ls.isHolo
+                        ? ls.line
+                        : ls.line,
                     borderRadius: BorderRadius.circular(ls.isPixel ? 0 : 2),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-              Text(title, style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700)),
+              Text(
+                title,
+                style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 14),
               child,
             ],
@@ -1897,7 +2098,13 @@ void showLsToast(BuildContext context, String message, {bool error = false}) {
         elevation: 0,
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 10 : Ls.rMd),
+          borderRadius: BorderRadius.circular(
+            ls.isPixel
+                ? 3
+                : ls.isNeon
+                ? 10
+                : Ls.rMd,
+          ),
           side: BorderSide(color: error ? Colors.transparent : ls.line, width: thick ? 2 : 1),
         ),
         content: Text(
@@ -1958,7 +2165,15 @@ class LsSegmented<T> extends StatelessWidget {
         deco = BoxDecoration(
           color: sel ? ls.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
-          boxShadow: sel ? [BoxShadow(color: Colors.black.withValues(alpha: ls.isDark ? 0.4 : 0.06), blurRadius: 6, offset: const Offset(0, 2))] : null,
+          boxShadow: sel
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: ls.isDark ? 0.4 : 0.06),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         );
         fg = sel ? ls.accent : ls.textDim;
       } else if (ls.isAurora) {

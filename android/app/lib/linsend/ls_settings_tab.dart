@@ -72,24 +72,59 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  ls.isPixel
+                      ? 'LANSHARE_'
+                      : ls.isNeon
+                      ? '// LANSHARE'
+                      : 'LANSHARE',
+                  style: TextStyle(
+                    color: ls.accent,
+                    fontSize: ls.isPixel ? 8.5 : 9,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: ls.isNeon ? 1.5 : 1.8,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 1),
                 Row(
                   children: [
                     Text(
                       '设置',
                       style: TextStyle(
                         color: ls.text,
-                        fontSize: ls.isPixel ? 21 : 22,
-                        fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
+                        fontSize: ls.isPixel ? 21 : 30,
+                        fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w800,
                         height: 1.15,
-                        letterSpacing: ls.isNeon ? 2 : ls.isPixel ? 1 : 0,
+                        letterSpacing: ls.isNeon
+                            ? 2
+                            : ls.isPixel
+                            ? 1
+                            : ls.isXuan
+                            ? 1.4
+                            : -0.4,
                       ),
                     ),
                     if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, top: 3), child: PixelCursor(height: 18)),
-                    if (ls.isNeon) Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: Text('// CFG', style: TextStyle(color: LsColor.neonCyan.withValues(alpha: 0.85), fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.2)),
-                    ),
-                    if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 16, color: Color(0xFFFFB3E6))),
+                    if (ls.isNeon)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          '// CFG',
+                          style: TextStyle(
+                            color: LsColor.neonCyan.withValues(alpha: 0.85),
+                            fontSize: 10,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ),
+                    if (ls.isHolo)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 7, top: 3),
+                        child: LsSparkle(size: 16, color: Color(0xFFFFB3E6)),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -118,14 +153,17 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     children: [
                       Icon(Icons.palette_outlined, size: 15, color: ls.textDim),
                       const SizedBox(width: 6),
-                      Text('主题', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      Text(
+                        '主题',
+                        style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
                       const Spacer(),
                       Text(
                         currentSkin.fixedBrightness != null
                             ? '${currentSkin.fixedBrightness == Brightness.dark ? '深色' : '浅色'} · 主题包固定'
                             : settings.theme == ThemeMode.system
-                                ? '跟随系统'
-                                : (settings.theme == ThemeMode.dark ? '深色' : '浅色'),
+                            ? '跟随系统'
+                            : (settings.theme == ThemeMode.dark ? '深色' : '浅色'),
                         style: TextStyle(color: ls.textDim, fontSize: 11.5),
                       ),
                     ],
@@ -145,7 +183,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   const SizedBox(height: 9),
                   Row(
                     children: [
-                      Text(lsT(context, '主题包', 'Themes'), style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      Text(
+                        lsT(context, '主题包', 'Themes'),
+                        style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -165,15 +206,36 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                   ),
                   const SizedBox(height: 7),
                   for (final group in const [
-                    (title: '核心主题 · 经典渐变', enTitle: 'Core · Classic gradients', hint: '稳定、清晰，适合日常长期使用', enHint: 'Stable and clear for everyday use', skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite]),
-                    (title: '质感主题 · 柔和材质', enTitle: 'Textured · Soft materials', hint: '宣纸、雾面与深色高级质感', enHint: 'Paper, mist, and premium dark surfaces', skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss]),
-                    (title: '实验主题 · 材质与动效', enTitle: 'Experimental · Materials & motion', hint: '个性更强，低端机建议关闭主题动效', enHint: 'More expressive; turn off theme motion on low-end devices', skins: [LsSkin.aurora, LsSkin.neon, LsSkin.pixel, LsSkin.holo]),
+                    (
+                      title: '核心主题 · 经典渐变',
+                      enTitle: 'Core · Classic gradients',
+                      hint: '稳定、清晰，适合日常长期使用',
+                      enHint: 'Stable and clear for everyday use',
+                      skins: [LsSkin.violet, LsSkin.ocean, LsSkin.amber, LsSkin.graphite],
+                    ),
+                    (
+                      title: '质感主题 · 柔和材质',
+                      enTitle: 'Textured · Soft materials',
+                      hint: '宣纸、雾面与深色高级质感',
+                      enHint: 'Paper, mist, and premium dark surfaces',
+                      skins: [LsSkin.xuan, LsSkin.mist, LsSkin.m3, LsSkin.obsidian, LsSkin.abyss],
+                    ),
+                    (
+                      title: '实验主题 · 材质与动效',
+                      enTitle: 'Experimental · Materials & motion',
+                      hint: '个性更强，低端机建议关闭主题动效',
+                      enHint: 'More expressive; turn off theme motion on low-end devices',
+                      skins: [LsSkin.aurora, LsSkin.neon, LsSkin.pixel, LsSkin.holo],
+                    ),
                   ]) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 2, bottom: 7),
                       child: Row(
                         children: [
-                          Text(lsT(context, group.title, group.enTitle), style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          Text(
+                            lsT(context, group.title, group.enTitle),
+                            style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -244,7 +306,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     children: [
                       Icon(Icons.folder_outlined, size: 15, color: ls.textDim),
                       const SizedBox(width: 6),
-                      Text('收到的文件存到', style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                      Text(
+                        '收到的文件存到',
+                        style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
                       const Spacer(),
                       Text(
                         settings.destination == null ? '默认' : '自定义',
@@ -302,24 +367,40 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                 children: [
                   LsSwitchRow(
                     title: lsT(context, '自动接收所有设备', 'Auto-accept all devices'),
-                    subtitle: lsT(context, '打开后对方发起文件请求会直接保存，不再逐次确认；仅建议在可信局域网临时使用', 'Incoming file requests are saved without confirmation. Use only temporarily on a trusted LAN.'),
+                    subtitle: lsT(
+                      context,
+                      '打开后对方发起文件请求会直接保存，不再逐次确认；仅建议在可信局域网临时使用',
+                      'Incoming file requests are saved without confirmation. Use only temporarily on a trusted LAN.',
+                    ),
                     icon: Icons.download_for_offline_outlined,
                     value: settings.quickSave,
                     onChanged: (v) async {
                       await context.ref.notifier(settingsProvider).setQuickSave(v);
                       if (!mounted) return;
-                      showLsToast(context, v ? lsT(context, '已开启自动接收（全部设备）', 'Auto-accept enabled for all devices') : lsT(context, '已关闭自动接收', 'Auto-accept disabled'));
+                      showLsToast(
+                        context,
+                        v ? lsT(context, '已开启自动接收（全部设备）', 'Auto-accept enabled for all devices') : lsT(context, '已关闭自动接收', 'Auto-accept disabled'),
+                      );
                     },
                   ),
                   LsSwitchRow(
                     title: lsT(context, '自动接收收藏设备', 'Auto-accept favorite devices'),
-                    subtitle: lsT(context, '只对已添加指纹的收藏设备跳过确认；陌生设备仍需手动接受', 'Skip confirmation only for fingerprinted favorite devices; unknown devices still require approval.'),
+                    subtitle: lsT(
+                      context,
+                      '只对已添加指纹的收藏设备跳过确认；陌生设备仍需手动接受',
+                      'Skip confirmation only for fingerprinted favorite devices; unknown devices still require approval.',
+                    ),
                     icon: Icons.verified_user_outlined,
                     value: settings.quickSaveFromFavorites,
                     onChanged: (v) async {
                       await context.ref.notifier(settingsProvider).setQuickSaveFromFavorites(v);
                       if (!mounted) return;
-                      showLsToast(context, v ? lsT(context, '已开启收藏设备自动接收', 'Auto-accept enabled for favorite devices') : lsT(context, '已关闭收藏设备自动接收', 'Favorite auto-accept disabled'));
+                      showLsToast(
+                        context,
+                        v
+                            ? lsT(context, '已开启收藏设备自动接收', 'Auto-accept enabled for favorite devices')
+                            : lsT(context, '已关闭收藏设备自动接收', 'Favorite auto-accept disabled'),
+                      );
                     },
                   ),
                   if (favorites.isNotEmpty) ...[
@@ -330,7 +411,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                         children: [
                           Icon(Icons.verified_user_rounded, size: 16, color: ls.accent),
                           const SizedBox(width: 6),
-                          Text(lsT(context, '可信设备 · ${favorites.length}', 'Trusted devices · ${favorites.length}'), style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          Text(
+                            lsT(context, '可信设备 · ${favorites.length}', 'Trusted devices · ${favorites.length}'),
+                            style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
                         ],
                       ),
                     ),
@@ -339,14 +423,31 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
                           children: [
-                            CircleAvatar(radius: 16, backgroundColor: ls.accentSoft, child: Text(favorite.alias.isNotEmpty ? favorite.alias.substring(0, 1) : '?', style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w800))),
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: ls.accentSoft,
+                              child: Text(
+                                favorite.alias.isNotEmpty ? favorite.alias.substring(0, 1) : '?',
+                                style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w800),
+                              ),
+                            ),
                             const SizedBox(width: 9),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(favorite.alias, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600)),
-                                  Text('${favorite.ip}:${favorite.port} · ${favorite.fingerprint.length > 8 ? favorite.fingerprint.substring(0, 8) : favorite.fingerprint}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.textDim, fontSize: 10.5, fontFamily: 'monospace')),
+                                  Text(
+                                    favorite.alias,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: ls.text, fontSize: 13, fontWeight: FontWeight.w600),
+                                  ),
+                                  Text(
+                                    '${favorite.ip}:${favorite.port} · ${favorite.fingerprint.length > 8 ? favorite.fingerprint.substring(0, 8) : favorite.fingerprint}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: ls.textDim, fontSize: 10.5, fontFamily: 'monospace'),
+                                  ),
                                 ],
                               ),
                             ),
@@ -354,7 +455,9 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                               tooltip: lsT(context, '移出可信设备', 'Remove trusted device'),
                               icon: Icon(Icons.link_off_rounded, size: 18, color: ls.textDim),
                               onPressed: () async {
-                                await context.ref.redux(favoritesProvider).dispatchAsync(RemoveFavoriteAction(deviceFingerprint: favorite.fingerprint));
+                                await context.ref
+                                    .redux(favoritesProvider)
+                                    .dispatchAsync(RemoveFavoriteAction(deviceFingerprint: favorite.fingerprint));
                                 if (context.mounted) showLsToast(context, lsT(context, '已移出可信设备', 'Removed from trusted devices'));
                               },
                             ),
@@ -471,35 +574,45 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
 
   Widget _compactDeviceInfo(BuildContext context, LsColor ls, dynamic settings) {
     Widget action(String label, VoidCallback onTap) => Semantics(
-          button: true,
-          label: label,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: Container(
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: ls.accentSoft,
-                borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 10),
-              ),
-              child: ExcludeSemantics(child: Text(label, style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700))),
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: ls.accentSoft,
+            borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 10),
+          ),
+          child: ExcludeSemantics(
+            child: Text(
+              label,
+              style: TextStyle(color: ls.accent, fontSize: 12, fontWeight: FontWeight.w700),
             ),
           ),
-        );
+        ),
+      ),
+    );
     Widget label(IconData icon, String text) => SizedBox(
-          width: 84,
-          child: Row(
-            children: [
-              Icon(icon, size: 15, color: ls.textDim),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
-              ),
-            ],
+      width: 84,
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: ls.textDim),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
           ),
-        );
+        ],
+      ),
+    );
     return _SettingsPanel(
       padding: const EdgeInsets.fromLTRB(10, 3, 10, 3),
       child: Column(
@@ -557,7 +670,13 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     '${context.ref.watch(localIpProvider).localIps.firstOrNull ?? "—"}:${settings.port}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: ls.text, fontSize: ls.isPixel ? 12.5 : 13, fontWeight: FontWeight.w700, fontFamily: 'monospace', height: 1.2),
+                    style: TextStyle(
+                      color: ls.text,
+                      fontSize: ls.isPixel ? 12.5 : 13,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'monospace',
+                      height: 1.2,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 5),
@@ -599,16 +718,27 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
       builder: (ctx) => AlertDialog(
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.line)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: p.line),
+        ),
         titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
         contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
         title: Row(
           children: [
-            Expanded(child: Text(lsSkinLabel(skin, english), style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800))),
+            Expanded(
+              child: Text(
+                lsSkinLabel(skin, english),
+                style: TextStyle(color: p.text, fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(9)),
-              child: Text(brightness == Brightness.dark ? lsT(ctx, '深色', 'Dark') : lsT(ctx, '浅色', 'Light'), style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)),
+              child: Text(
+                brightness == Brightness.dark ? lsT(ctx, '深色', 'Dark') : lsT(ctx, '浅色', 'Light'),
+                style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
@@ -621,7 +751,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.line)),
+                decoration: BoxDecoration(
+                  color: p.bg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: p.line),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -629,7 +763,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                       alignment: Alignment.centerLeft,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        decoration: BoxDecoration(color: p.bubbleIn, borderRadius: BorderRadius.circular(p.isPixel || p.isNeon || p.isHolo ? 4 : 16), border: Border.all(color: p.line)),
+                        decoration: BoxDecoration(
+                          color: p.bubbleIn,
+                          borderRadius: BorderRadius.circular(p.isPixel || p.isNeon || p.isHolo ? 4 : 16),
+                          border: Border.all(color: p.line),
+                        ),
                         child: Text(lsT(ctx, '你好，这是一条收到的消息', 'Hello, this is an incoming message'), style: TextStyle(color: p.text, fontSize: 12.5)),
                       ),
                     ),
@@ -642,7 +780,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                           gradient: LinearGradient(colors: p.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
                           borderRadius: BorderRadius.circular(p.isPixel || p.isNeon || p.isHolo ? 4 : 16),
                         ),
-                        child: Text(lsT(ctx, '文件已送达 ✓', 'File delivered ✓'), style: TextStyle(color: p.bubbleOutText, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        child: Text(
+                          lsT(ctx, '文件已送达 ✓', 'File delivered ✓'),
+                          style: TextStyle(color: p.bubbleOutText, fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -653,7 +794,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                             height: 36,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(11)),
-                            child: Text(lsT(ctx, '发送文件', 'Send files'), style: TextStyle(color: onAccent, fontSize: 12, fontWeight: FontWeight.w700)),
+                            child: Text(
+                              lsT(ctx, '发送文件', 'Send files'),
+                              style: TextStyle(color: onAccent, fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -661,7 +805,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                           width: 42,
                           height: 36,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(11), border: Border.all(color: p.line)),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: p.line),
+                          ),
                           child: Icon(Icons.folder_outlined, size: 17, color: p.accent),
                         ),
                       ],
@@ -669,13 +817,24 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                     const SizedBox(height: 10),
                     Row(
                       children: [
-                        Expanded(child: Container(height: 5, decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(3)))),
+                        Expanded(
+                          child: Container(
+                            height: 5,
+                            decoration: BoxDecoration(color: p.accentSoft, borderRadius: BorderRadius.circular(3)),
+                          ),
+                        ),
                         const SizedBox(width: 8),
-                        Text('68%', style: TextStyle(color: p.textDim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                        Text(
+                          '68%',
+                          style: TextStyle(color: p.textDim, fontSize: 10.5, fontWeight: FontWeight.w600),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Text('${lsT(ctx, '失败气泡示例', 'Failure bubble sample')} · ${lsT(ctx, '重试', 'Retry')} ↻', style: TextStyle(color: p.textDim, fontSize: 11)),
+                    Text(
+                      '${lsT(ctx, '失败气泡示例', 'Failure bubble sample')} · ${lsT(ctx, '重试', 'Retry')} ↻',
+                      style: TextStyle(color: p.textDim, fontSize: 11),
+                    ),
                   ],
                 ),
               ),
@@ -683,7 +842,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(lsT(ctx, '关闭', 'Close'), style: TextStyle(color: p.textDim))),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(lsT(ctx, '关闭', 'Close'), style: TextStyle(color: p.textDim)),
+          ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: p.accent, foregroundColor: onAccent),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -740,7 +902,9 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
                           width: selectedAccent == argb ? 2.5 : 1.5,
                         ),
                       ),
-                      child: selectedAccent == argb ? Icon(Icons.check_rounded, size: 17, color: contrastRatio(Colors.white.toARGB32(), argb) > 3 ? Colors.white : Colors.black) : null,
+                      child: selectedAccent == argb
+                          ? Icon(Icons.check_rounded, size: 17, color: contrastRatio(Colors.white.toARGB32(), argb) > 3 ? Colors.white : Colors.black)
+                          : null,
                     ),
                   ),
                 ),
@@ -873,7 +1037,11 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
           const SizedBox(height: 8),
           LsSwitchRow(
             title: lsT(context, '高对比度', 'High contrast'),
-            subtitle: lsT(context, '纯黑/纯白底、加粗边框和更高文字对比，仍可使用主题强调色', 'Pure black/white surfaces, stronger borders and text contrast while keeping the accent'),
+            subtitle: lsT(
+              context,
+              '纯黑/纯白底、加粗边框和更高文字对比，仍可使用主题强调色',
+              'Pure black/white surfaces, stronger borders and text contrast while keeping the accent',
+            ),
             icon: Icons.contrast_rounded,
             value: p.highContrast,
             onChanged: (v) => p.patch(highContrast: v),
@@ -899,7 +1067,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
   }
 
   Widget _settingLabel(LsColor ls, String text) {
-    return Text(text, style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600));
+    return Text(
+      text,
+      style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+    );
   }
 
   Widget _settingPill(LsColor ls, {required String label, required bool selected, required VoidCallback onTap}) {
@@ -917,7 +1088,10 @@ class _LsSettingsTabState extends State<LsSettingsTab> {
             borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 11),
             border: Border.all(color: selected ? ls.accent : ls.line, width: selected ? 1.4 : 1),
           ),
-          child: Text(label, style: TextStyle(color: selected ? ls.accent : ls.textDim, fontSize: 11.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+          child: Text(
+            label,
+            style: TextStyle(color: selected ? ls.accent : ls.textDim, fontSize: 11.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+          ),
         ),
       ),
     );
@@ -975,7 +1149,13 @@ class _SettingsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ls = LsColor.of(context);
-    final radius = ls.isPixel ? 4.0 : ls.isNeon ? 8.0 : ls.isHolo ? 12.0 : 16.0;
+    final radius = ls.isPixel
+        ? 4.0
+        : ls.isNeon
+        ? 8.0
+        : ls.isHolo
+        ? 12.0
+        : 16.0;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -988,8 +1168,8 @@ class _SettingsPanel extends StatelessWidget {
         boxShadow: ls.isPixel || ls.isHolo
             ? ls.cardShadow
             : ls.isDark
-                ? null
-                : [BoxShadow(color: Colors.black.withValues(alpha: 0.035), blurRadius: 12, offset: const Offset(0, 3))],
+            ? null
+            : [BoxShadow(color: Colors.black.withValues(alpha: 0.035), blurRadius: 12, offset: const Offset(0, 3))],
       ),
       child: child,
     );
@@ -1024,7 +1204,13 @@ class _SkinSwatch extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: selected ? ls.accentSoft : ls.surfaceAlt,
-            borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isHolo ? 9 : 11),
+            borderRadius: BorderRadius.circular(
+              ls.isPixel
+                  ? 3
+                  : ls.isHolo
+                  ? 9
+                  : 11,
+            ),
             border: Border.all(color: selected ? activeColor : ls.line, width: selected ? 1.6 : 1),
             boxShadow: selected && (ls.isPixel || ls.isHolo) ? ls.cardShadow : null,
           ),

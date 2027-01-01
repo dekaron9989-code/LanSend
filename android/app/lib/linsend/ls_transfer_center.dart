@@ -622,17 +622,38 @@ class _TaskSpeedChart extends StatefulWidget {
   State<_TaskSpeedChart> createState() => _TaskSpeedChartState();
 }
 
-class _TaskSpeedChartState extends State<_TaskSpeedChart> {
+class _TaskSpeedChartState extends State<_TaskSpeedChart> with WidgetsBindingObserver {
   final List<double> _samples = [];
   Timer? _timer;
   int? _lastBytes;
   int _lastAt = 0;
   double _speed = 0;
+  bool _foreground = true;
+
+  static bool _isForeground(AppLifecycleState? state) => state == null || state == AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
     _sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = _isForeground(state);
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    if (!mounted) return;
+    if (!foreground) {
+      // Throughput is only useful to a visible chart. Cancel the periodic
+      // wake-up in background; the sender itself continues unaffected.
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      _sync();
+    }
   }
 
   @override
@@ -647,7 +668,7 @@ class _TaskSpeedChartState extends State<_TaskSpeedChart> {
     _samples.clear();
     _lastBytes = null;
     _speed = 0;
-    if (widget.task.status != MultiSendStatus.sending || widget.task.sessionId == null) return;
+    if (!_foreground || widget.task.status != MultiSendStatus.sending || widget.task.sessionId == null) return;
     _lastAt = DateTime.now().millisecondsSinceEpoch;
     _lastBytes = _bytesDone(widget.task, widget.sessions, widget.transfers);
     _timer = Timer.periodic(const Duration(milliseconds: 350), (_) => _tick());
@@ -676,6 +697,7 @@ class _TaskSpeedChartState extends State<_TaskSpeedChart> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }

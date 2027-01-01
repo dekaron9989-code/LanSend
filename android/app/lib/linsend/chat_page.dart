@@ -68,6 +68,10 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   bool _showCompletion = false;
   Timer? _completionTimer;
   ChatMessage? _replyingTo;
+  // 新消息只跟随“正在看最新消息”的用户；上滑阅读历史或多选时绝不强行拉回底部。
+  bool _followTail = true;
+  bool _programmaticScroll = false;
+  int _scrollRequest = 0;
 
   String get _fp => _peer.fingerprint;
 
@@ -89,6 +93,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     ChatStore.instance.load();
     ChatStore.instance.markRead(_fp);
     ChatStore.instance.addListener(_onStoreChanged);
+    _scroll.addListener(_onManualScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottom();
       if (widget.sharedFiles.isNotEmpty) _sendShared(widget.sharedFiles);
@@ -126,6 +131,7 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   @override
   void dispose() {
     ChatStore.instance.removeListener(_onStoreChanged);
+    _scroll.removeListener(_onManualScroll);
     _completionTimer?.cancel();
     _controller.dispose();
     _searchController.dispose();
@@ -134,11 +140,13 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   void _startSearch() {
+    final viewport = _captureViewport();
     setState(() {
       _searching = true;
       _selecting = false;
       _selected.clear();
     });
+    _restoreViewport(viewport);
   }
 
   void _stopSearch() {
@@ -150,34 +158,53 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   void _startSelecting() {
+    _enterSelecting();
+  }
+
+  ({double offset, bool follow})? _captureViewport() => _scroll.hasClients ? (offset: _scroll.offset, follow: _followTail) : null;
+
+  void _restoreViewport(({double offset, bool follow})? viewport) {
+    if (viewport == null || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _programmaticScroll = true;
+      final position = _scroll.position;
+      final target = viewport.offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble();
+      if ((position.pixels - target).abs() > 0.5) _scroll.jumpTo(target);
+      _programmaticScroll = false;
+      _followTail = viewport.follow && position.maxScrollExtent - position.pixels <= 96;
+    });
+  }
+
+  /// 进入多选只切换交互态，不改变用户正在阅读的位置。Composer 与多选条的
+  /// 高度不同，所以布局后还要显式恢复像素位置，不能依赖 ScrollPosition 的夹取。
+  void _enterSelecting({String? id}) {
+    final viewport = _captureViewport();
     _searchController.clear();
     setState(() {
       _searching = false;
       _query = '';
       _selecting = true;
-      _selected.clear();
+      _selected
+        ..clear()
+        ..addAll(id == null ? const [] : [id]);
     });
+    if (id != null) _lastToggleAt = DateTime.now();
+    _restoreViewport(viewport);
   }
 
   void _stopSelecting() {
+    final viewport = _captureViewport();
     setState(() {
       _selecting = false;
       _selected.clear();
     });
+    _restoreViewport(viewport);
   }
 
   void _toggleSelected(String id) {
     if (!_selecting) {
-      _searchController.clear();
-      setState(() {
-        _searching = false;
-        _query = '';
-        _selecting = true;
-        _selected
-          ..clear()
-          ..add(id);
-      });
-      _lastToggleAt = DateTime.now();
+      _enterSelecting(id: id);
       return;
     }
     // A file/image bubble has its own tap recognizer, so both it and the outer
@@ -196,7 +223,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       showLsToast(context, lsT(context, '当前还有内容在发送，请稍候再切换会话', 'Something is still sending. Wait before switching chats.'));
       return;
     }
-    final device = context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
+    final device =
+        context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
         context.read(lastDevicesProvider).firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
     _searchController.clear();
     setState(() {
@@ -235,7 +263,9 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       if (mounted) showLsToast(context, lsT(context, '缺少设备地址，无法收藏', 'Device address unavailable'), error: true);
       return;
     }
-    await context.ref.redux(favoritesProvider).dispatchAsync(
+    await context.ref
+        .redux(favoritesProvider)
+        .dispatchAsync(
           AddFavoriteAction(
             FavoriteDevice.fromValues(
               fingerprint: _peer.fingerprint,
@@ -256,14 +286,23 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       builder: (ctx) => AlertDialog(
         backgroundColor: LsColor.of(ctx).surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ls.rLg)),
-        title: Text(lsT(ctx, '删除 $count 条消息？', 'Delete $count messages?'), style: TextStyle(color: LsColor.of(ctx).text, fontSize: 16, fontWeight: FontWeight.w700)),
+        title: Text(
+          lsT(ctx, '删除 $count 条消息？', 'Delete $count messages?'),
+          style: TextStyle(color: LsColor.of(ctx).text, fontSize: 16, fontWeight: FontWeight.w700),
+        ),
         content: Text(
           lsT(ctx, '只删除本机聊天记录，不会删除已经保存的文件。', 'Only removes these messages from this device. Saved files are not deleted.'),
           style: TextStyle(color: LsColor.of(ctx).textDim, fontSize: 13, height: 1.5),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: LsColor.of(ctx).textDim))),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(lsT(ctx, '删除', 'Delete'), style: const TextStyle(color: Color(0xFFEF4444)))),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: LsColor.of(ctx).textDim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(lsT(ctx, '删除', 'Delete'), style: const TextStyle(color: Color(0xFFEF4444))),
+          ),
         ],
       ),
     );
@@ -276,13 +315,29 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   void _onStoreChanged() {
     if (!mounted) return;
     ChatStore.instance.markRead(_fp);
+    final shouldFollow = _followTail && !_selecting;
     setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    if (shouldFollow) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  void _onManualScroll() {
+    if (_programmaticScroll || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    _followTail = position.maxScrollExtent - position.pixels <= 96;
   }
 
   void _scrollToBottom() {
-    if (!_scroll.hasClients) return;
-    _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    if (!_scroll.hasClients || !_followTail || _selecting) return;
+    _programmaticScroll = true;
+    final request = ++_scrollRequest;
+    _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut).whenComplete(() {
+      if (!mounted || request != _scrollRequest) return;
+      _programmaticScroll = false;
+      if (_scroll.hasClients) {
+        final position = _scroll.position;
+        _followTail = position.maxScrollExtent - position.pixels <= 96;
+      }
+    });
   }
 
   /// 在线判定：必须有可达的 HTTP 通道；刚手动连接成功的设备可能还没带 channel 信息，视为在线。
@@ -313,7 +368,12 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     } catch (_) {}
     if (!mounted) return;
     setState(() => _reconnecting = false);
-    if (!_online) showLsToast(context, lsT(context, '还没找到该设备，确认对方打开了 LanShare', 'Device not found yet. Make sure LanShare is open on the other device.'), error: true);
+    if (!_online)
+      showLsToast(
+        context,
+        lsT(context, '还没找到该设备，确认对方打开了 LanShare', 'Device not found yet. Make sure LanShare is open on the other device.'),
+        error: true,
+      );
   }
 
   Future<void> _sendText() async {
@@ -321,7 +381,8 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
     if (text.isEmpty || _sending || !_online) return;
     _controller.clear();
     final now = DateTime.now();
-    final name = 'LanShare-消息-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}.txt';
+    final name =
+        'LanShare-消息-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}.txt';
     final bytes = utf8.encode(text);
     final quoted = _replyingTo;
     _replyingTo = null;
@@ -343,16 +404,16 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
   }
 
   static CrossFile _textFile(String name, List<int> bytes) => CrossFile(
-        name: name,
-        fileType: FileType.text,
-        size: bytes.length,
-        thumbnail: null,
-        asset: null,
-        path: null,
-        bytes: bytes,
-        lastModified: null,
-        lastAccessed: null,
-      );
+    name: name,
+    fileType: FileType.text,
+    size: bytes.length,
+    thumbnail: null,
+    asset: null,
+    path: null,
+    bytes: bytes,
+    lastModified: null,
+    lastAccessed: null,
+  );
 
   Future<void> _sendFiles() async {
     if (_device == null || !_online) {
@@ -488,13 +549,14 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       });
     }
     if (!ok) showLsToast(context, '发送失败，点消息右侧红色感叹号可重发', error: true);
-    _afterAdd();
+    _afterAdd(follow: false);
   }
 
-  void _afterAdd() {
+  void _afterAdd({bool follow = true}) {
     if (!mounted) return;
+    if (follow) _followTail = true;
     setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    if (_followTail && !_selecting) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
 
   Future<void> _openReceived(ChatMessage message) async {
@@ -590,12 +652,10 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
         final visibleMessages = query.isEmpty
             ? messages
             : messages
-                .where(
-                  (m) =>
-                      (m.text ?? '').toLowerCase().contains(query) ||
-                      (m.fileName ?? '').toLowerCase().contains(query),
-                )
-                .toList();
+                  .where(
+                    (m) => (m.text ?? '').toLowerCase().contains(query) || (m.fileName ?? '').toLowerCase().contains(query),
+                  )
+                  .toList();
         final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0).toDouble();
         final headerHeight = 64.0 + (textScale - 1.0) * 24.0;
         final personal = LsPersonalizationScope.of(context);
@@ -636,117 +696,117 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                   )
                 : const BoxDecoration(),
             child: Column(
-            children: [
-              if (!_online)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(Ls.rSm),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFF59E0B)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          lsT(context, '对方当前不可达，消息会一发出就失败', 'This device is unreachable. New messages will fail immediately.'),
-                          style: TextStyle(color: ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309), fontSize: 11.5),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: _reconnecting ? null : _reconnect,
-                        child: Text(
-                          _reconnecting ? lsT(context, '搜索中…', 'Searching…') : lsT(context, '重新连接', 'Reconnect'),
-                          style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_searching)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: ls.surfaceAlt,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: ls.line),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.search_rounded, size: 19, color: ls.textDim),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          autofocus: true,
-                          onChanged: (v) => setState(() => _query = v),
-                          textInputAction: TextInputAction.search,
-                          style: TextStyle(color: ls.text, fontSize: 13.5),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: lsT(context, '搜索文字或文件名', 'Search messages or file names'),
-                            hintStyle: TextStyle(color: ls.textDim, fontSize: 13),
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              children: [
+                if (!_online)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(Ls.rSm),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.wifi_off_rounded, size: 16, color: Color(0xFFF59E0B)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            lsT(context, '对方当前不可达，消息会一发出就失败', 'This device is unreachable. New messages will fail immediately.'),
+                            style: TextStyle(color: ls.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309), fontSize: 11.5),
                           ),
                         ),
-                      ),
-                      if (_query.isNotEmpty)
-                        IconButton(
-                          tooltip: lsT(context, '清除搜索', 'Clear search'),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
+                        GestureDetector(
+                          onTap: _reconnecting ? null : _reconnect,
+                          child: Text(
+                            _reconnecting ? lsT(context, '搜索中…', 'Searching…') : lsT(context, '重新连接', 'Reconnect'),
+                            style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
                         ),
-                      IconButton(
-                        tooltip: lsT(context, '关闭搜索', 'Close search'),
-                        onPressed: _stopSearch,
-                        icon: Icon(Icons.done_rounded, size: 19, color: ls.accent),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_searching && query.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      visibleMessages.isEmpty
-                          ? lsT(context, '没有匹配的消息', 'No matching messages')
-                          : lsT(context, '找到 ${visibleMessages.length} 条消息', '${visibleMessages.length} messages found'),
-                      style: TextStyle(color: ls.textDim, fontSize: 11.5),
+                      ],
                     ),
                   ),
-                ),
-              if (_selecting)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                  padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-                  decoration: BoxDecoration(
-                    color: ls.accentSoft,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: ls.accent.withValues(alpha: 0.35)),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _selected.isEmpty
-                              ? lsT(context, '点消息或长按进入多选', 'Tap a message or long-press to select')
-                              : lsT(context, '已选 ${_selected.length} / ${messages.length} 条', '${_selected.length} of ${messages.length} selected'),
-                          style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                if (_searching)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: ls.surfaceAlt,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ls.line),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search_rounded, size: 19, color: ls.textDim),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            autofocus: true,
+                            onChanged: (v) => setState(() => _query = v),
+                            textInputAction: TextInputAction.search,
+                            style: TextStyle(color: ls.text, fontSize: 13.5),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: lsT(context, '搜索文字或文件名', 'Search messages or file names'),
+                              hintStyle: TextStyle(color: ls.textDim, fontSize: 13),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                          ),
                         ),
+                        if (_query.isNotEmpty)
+                          IconButton(
+                            tooltip: lsT(context, '清除搜索', 'Clear search'),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: Icon(Icons.close_rounded, size: 18, color: ls.textDim),
+                          ),
+                        IconButton(
+                          tooltip: lsT(context, '关闭搜索', 'Close search'),
+                          onPressed: _stopSearch,
+                          icon: Icon(Icons.done_rounded, size: 19, color: ls.accent),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_searching && query.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        visibleMessages.isEmpty
+                            ? lsT(context, '没有匹配的消息', 'No matching messages')
+                            : lsT(context, '找到 ${visibleMessages.length} 条消息', '${visibleMessages.length} messages found'),
+                        style: TextStyle(color: ls.textDim, fontSize: 11.5),
                       ),
-                      TextButton(
-                        onPressed: messages.isEmpty
-                            ? null
-                            : () => setState(() {
+                    ),
+                  ),
+                if (_selecting)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                    decoration: BoxDecoration(
+                      color: ls.accentSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ls.accent.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _selected.isEmpty
+                                ? lsT(context, '轻点消息即可选择', 'Tap a message to select')
+                                : lsT(context, '已选 ${_selected.length} / ${messages.length} 条', '${_selected.length} of ${messages.length} selected'),
+                            style: TextStyle(color: ls.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: messages.isEmpty
+                              ? null
+                              : () => setState(() {
                                   if (_selected.length == messages.length) {
                                     _selected.clear();
                                   } else {
@@ -755,88 +815,98 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                       ..addAll(messages.map((m) => m.id));
                                   }
                                 }),
-                        child: Text(
-                          _selected.length == messages.length && messages.isNotEmpty ? lsT(context, '取消全选', 'Clear') : lsT(context, '全选', 'Select all'),
-                          style: TextStyle(color: ls.accent, fontSize: 12.5),
+                          child: Text(
+                            _selected.length == messages.length && messages.isNotEmpty
+                                ? lsT(context, '取消全选', 'Clear')
+                                : lsT(context, '全选', 'Select all'),
+                            style: TextStyle(color: ls.accent, fontSize: 12.5),
+                          ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: _selected.isEmpty ? null : _deleteSelected,
-                        child: Text(lsT(context, '删除', 'Delete'), style: TextStyle(color: _selected.isEmpty ? ls.textDim : const Color(0xFFEF4444), fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      ),
-                      IconButton(
-                        tooltip: lsT(context, '退出多选', 'Exit selection'),
-                        onPressed: _stopSelecting,
-                        icon: Icon(Icons.close_rounded, size: 19, color: ls.textDim),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: messages.isEmpty
-                    ? _EmptyHint(ls: ls, alias: _peer.alias)
-                    : visibleMessages.isEmpty
-                        ? Center(
-                            child: Text(
-                              lsT(context, '没有找到匹配的消息', 'No matching messages'),
-                              style: TextStyle(color: ls.textDim, fontSize: 13),
+                        TextButton(
+                          onPressed: _selected.isEmpty ? null : _deleteSelected,
+                          child: Text(
+                            lsT(context, '删除', 'Delete'),
+                            style: TextStyle(
+                              color: _selected.isEmpty ? ls.textDim : const Color(0xFFEF4444),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
-                          )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                        itemCount: visibleMessages.length,
-                        itemBuilder: (context, index) {
-                          final m = visibleMessages[index];
-                          // ④ 会话页细节：间隔超过 5 分钟就插一条时间分隔
-                          final prev = index == 0 ? null : visibleMessages[index - 1];
-                          final showTime = prev == null || m.time.difference(prev.time).inMinutes >= 5;
-                          return Column(
-                            children: [
-                              if (showTime) _TimeDivider(time: m.time, ls: ls),
-                              Builder(
-                                builder: (_) {
-                                  final live = _liveIncoming(m, transfers, serverState);
-                                  final outgoing = _liveOutgoing(m, sendSessions, transfers, messages);
-                                  final quoted = m.replyToId == null ? null : messages.where((item) => item.id == m.replyToId).firstOrNull;
-                                  return _Bubble(
-                                    message: m,
-                                    ls: ls,
-                                    replyPreview: quoted == null ? null : (quoted.kind == ChatMessageKind.text ? quoted.text : quoted.fileName),
-                                    replyIsMine: quoted?.outgoing,
-                                    onReply: _selecting ? null : () => setState(() => _replyingTo = m),
-                                    selecting: _selecting,
-                                    selected: _selected.contains(m.id),
-                                    onToggleSelect: () => _toggleSelected(m.id),
-                                    onRetry: _selecting ? () => _toggleSelected(m.id) : () => _resend(m),
-                                    onOpen: _selecting ? () => _toggleSelected(m.id) : () => _openReceived(m),
-                                    onCopy: _selecting ? () => _toggleSelected(m.id) : () => _copyText(m),
-                                    incomingActive: live.$1,
-                                    incomingProgress: live.$2,
-                                    outgoingActive: outgoing.$1,
-                                    outgoingProgress: outgoing.$2,
-                                  );
-                                },
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-              ),
-              if (!_selecting)
-                _Composer(
-                  controller: _controller,
-                  enabled: _online,
-                  sending: _sending,
-                  ls: ls,
-                  onSend: _sendText,
-                  onAttach: _sendFiles,
-                  replyingTo: _replyingTo,
-                  onCancelReply: () => setState(() => _replyingTo = null),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: lsT(context, '退出多选', 'Exit selection'),
+                          onPressed: _stopSelecting,
+                          icon: Icon(Icons.close_rounded, size: 19, color: ls.textDim),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: messages.isEmpty
+                      ? _EmptyHint(ls: ls, alias: _peer.alias)
+                      : visibleMessages.isEmpty
+                      ? Center(
+                          child: Text(
+                            lsT(context, '没有找到匹配的消息', 'No matching messages'),
+                            style: TextStyle(color: ls.textDim, fontSize: 13),
+                          ),
+                        )
+                      : ListView.builder(
+                          key: const ValueKey('chat-message-viewport'),
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                          itemCount: visibleMessages.length,
+                          itemBuilder: (context, index) {
+                            final m = visibleMessages[index];
+                            // ④ 会话页细节：间隔超过 5 分钟就插一条时间分隔
+                            final prev = index == 0 ? null : visibleMessages[index - 1];
+                            final showTime = prev == null || m.time.difference(prev.time).inMinutes >= 5;
+                            return Column(
+                              children: [
+                                if (showTime) _TimeDivider(time: m.time, ls: ls),
+                                Builder(
+                                  builder: (_) {
+                                    final live = _liveIncoming(m, transfers, serverState);
+                                    final outgoing = _liveOutgoing(m, sendSessions, transfers, messages);
+                                    final quoted = m.replyToId == null ? null : messages.where((item) => item.id == m.replyToId).firstOrNull;
+                                    return _Bubble(
+                                      message: m,
+                                      ls: ls,
+                                      replyPreview: quoted == null ? null : (quoted.kind == ChatMessageKind.text ? quoted.text : quoted.fileName),
+                                      replyIsMine: quoted?.outgoing,
+                                      onReply: _selecting ? null : () => setState(() => _replyingTo = m),
+                                      selecting: _selecting,
+                                      selected: _selected.contains(m.id),
+                                      onToggleSelect: () => _toggleSelected(m.id),
+                                      onRetry: _selecting ? () => _toggleSelected(m.id) : () => _resend(m),
+                                      onOpen: _selecting ? () => _toggleSelected(m.id) : () => _openReceived(m),
+                                      onCopy: _selecting ? () => _toggleSelected(m.id) : () => _copyText(m),
+                                      incomingActive: live.$1,
+                                      incomingProgress: live.$2,
+                                      outgoingActive: outgoing.$1,
+                                      outgoingProgress: outgoing.$2,
+                                    );
+                                  },
+                                ),
+                              ],
+                            );
+                          },
+                        ),
                 ),
-            ],
-          ),
+                if (!_selecting)
+                  _Composer(
+                    controller: _controller,
+                    enabled: _online,
+                    sending: _sending,
+                    ls: ls,
+                    onSend: _sendText,
+                    onAttach: _sendFiles,
+                    replyingTo: _replyingTo,
+                    onCancelReply: () => setState(() => _replyingTo = null),
+                  ),
+              ],
             ),
+          ),
         );
         final wide = MediaQuery.sizeOf(context).width >= 900;
         final Widget workspace = wide
@@ -883,12 +953,18 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 children: [
                   Icon(Icons.forum_rounded, size: 21, color: ls.accent),
                   const SizedBox(width: 8),
-                  Text(lsT(context, '最近会话', 'Recent chats'), style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(
+                    lsT(context, '最近会话', 'Recent chats'),
+                    style: TextStyle(color: ls.text, fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
                   const Spacer(),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(color: ls.accentSoft, borderRadius: BorderRadius.circular(10)),
-                    child: Text('${peers.length}', style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    child: Text(
+                      '${peers.length}',
+                      style: TextStyle(color: ls.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ],
               ),
@@ -897,7 +973,9 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
             const SizedBox(height: 6),
             Expanded(
               child: peers.isEmpty
-                  ? Center(child: Text(lsT(context, '还没有会话', 'No chats yet'), style: TextStyle(color: ls.textDim, fontSize: 12.5)))
+                  ? Center(
+                      child: Text(lsT(context, '还没有会话', 'No chats yet'), style: TextStyle(color: ls.textDim, fontSize: 12.5)),
+                    )
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       itemCount: peers.length,
@@ -908,13 +986,13 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                         final preview = last == null
                             ? lsT(context, '暂无消息', 'No messages yet')
                             : last.kind == ChatMessageKind.file
-                                ? (last.fileName ?? lsT(context, '文件', 'File'))
-                                : (last.text ?? '').replaceAll('\n', ' ');
+                            ? (last.fileName ?? lsT(context, '文件', 'File'))
+                            : (last.text ?? '').replaceAll('\n', ' ');
                         final time = last == null
                             ? ''
                             : last.time.year == DateTime.now().year && last.time.month == DateTime.now().month && last.time.day == DateTime.now().day
-                                ? '${last.time.hour.toString().padLeft(2, '0')}:${last.time.minute.toString().padLeft(2, '0')}'
-                                : '${last.time.month}/${last.time.day}';
+                            ? '${last.time.hour.toString().padLeft(2, '0')}:${last.time.minute.toString().padLeft(2, '0')}'
+                            : '${last.time.month}/${last.time.day}';
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Semantics(
@@ -941,7 +1019,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                             backgroundColor: selected ? ls.accent : ls.accentSoft,
                                             child: Text(
                                               peer.alias.isNotEmpty ? peer.alias.substring(0, 1) : '?',
-                                              style: TextStyle(color: selected ? ls.bubbleOutText : ls.accent, fontSize: 14, fontWeight: FontWeight.w800),
+                                              style: TextStyle(
+                                                color: selected ? ls.bubbleOutText : ls.accent,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w800,
+                                              ),
                                             ),
                                           ),
                                           if (peer.unread)
@@ -951,7 +1033,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                               child: Container(
                                                 width: 9,
                                                 height: 9,
-                                                decoration: BoxDecoration(color: const Color(0xFFEF4444), shape: BoxShape.circle, border: Border.all(color: ls.surface, width: 1.5)),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFEF4444),
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(color: ls.surface, width: 1.5),
+                                                ),
                                               ),
                                             ),
                                         ],
@@ -968,7 +1054,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                                     peer.alias,
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
-                                                    style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: selected || peer.unread ? FontWeight.w700 : FontWeight.w600),
+                                                    style: TextStyle(
+                                                      color: ls.text,
+                                                      fontSize: 13.5,
+                                                      fontWeight: selected || peer.unread ? FontWeight.w700 : FontWeight.w600,
+                                                    ),
                                                   ),
                                                 ),
                                                 if (time.isNotEmpty) ...[
@@ -982,7 +1072,11 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                                               preview.isEmpty ? lsT(context, '空消息', 'Empty message') : preview,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(color: peer.unread ? ls.text : ls.textDim, fontSize: 11.5, fontWeight: peer.unread ? FontWeight.w600 : FontWeight.w400),
+                                              style: TextStyle(
+                                                color: peer.unread ? ls.text : ls.textDim,
+                                                fontSize: 11.5,
+                                                fontWeight: peer.unread ? FontWeight.w600 : FontWeight.w400,
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -1003,7 +1097,12 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
                 children: [
                   Icon(Icons.touch_app_rounded, size: 14, color: ls.textDim),
                   const SizedBox(width: 6),
-                  Expanded(child: Text(lsT(context, '选择会话，在右侧继续查看与发送', 'Choose a chat to view and send on the right'), style: TextStyle(color: ls.textDim, fontSize: 10.5))),
+                  Expanded(
+                    child: Text(
+                      lsT(context, '选择会话，在右侧继续查看与发送', 'Choose a chat to view and send on the right'),
+                      style: TextStyle(color: ls.textDim, fontSize: 10.5),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1019,11 +1118,23 @@ class _LinsendChatPageState extends State<LinsendChatPage> {
       builder: (ctx) => AlertDialog(
         backgroundColor: ls.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Ls.rLg)),
-        title: Text(lsT(ctx, '清空会话', 'Clear chat'), style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700)),
-        content: Text(lsT(ctx, '将删除本设备在本机的所有聊天记录，且不可恢复。', 'All messages in this chat will be permanently removed from this device.'), style: TextStyle(color: ls.textDim, fontSize: 13, height: 1.5)),
+        title: Text(
+          lsT(ctx, '清空会话', 'Clear chat'),
+          style: TextStyle(color: ls.text, fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          lsT(ctx, '将删除本设备在本机的所有聊天记录，且不可恢复。', 'All messages in this chat will be permanently removed from this device.'),
+          style: TextStyle(color: ls.textDim, fontSize: 13, height: 1.5),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: ls.textDim))),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(lsT(ctx, '清空', 'Clear'), style: const TextStyle(color: Color(0xFFEF4444)))),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(lsT(ctx, '取消', 'Cancel'), style: TextStyle(color: ls.textDim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(lsT(ctx, '清空', 'Clear'), style: const TextStyle(color: Color(0xFFEF4444))),
+          ),
         ],
       ),
     );
@@ -1060,17 +1171,21 @@ class _Header extends StatelessWidget {
     final borderColor = ls.isPixel
         ? LsColor.pixelInk
         : ls.isNeon
-            ? LsColor.neonCyan.withValues(alpha: 0.28)
-            : ls.isHolo
-                ? LsColor.holoInk
-                : ls.isAurora
-                    ? Colors.white.withValues(alpha: 0.75)
-                    : null;
+        ? LsColor.neonCyan.withValues(alpha: 0.28)
+        : ls.isHolo
+        ? LsColor.holoInk
+        : ls.isAurora
+        ? Colors.white.withValues(alpha: 0.75)
+        : null;
     final borderWidth = ls.isPixel || ls.isHolo ? 2.0 : 1.2;
     return Container(
       decoration: BoxDecoration(
         color: ls.isFx ? Colors.transparent : ls.bg,
-        border: borderColor == null ? null : Border(bottom: BorderSide(color: borderColor, width: borderWidth)),
+        border: borderColor == null
+            ? null
+            : Border(
+                bottom: BorderSide(color: borderColor, width: borderWidth),
+              ),
       ),
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 8, left: 6, right: 10, bottom: 10),
       child: Row(
@@ -1108,7 +1223,11 @@ class _Header extends StatelessWidget {
                     color: ls.textDim,
                     fontSize: ls.isPixel ? 10.5 : 11.5,
                     height: 1.2,
-                    fontFamily: ls.isPixel ? kLsPixelFont : ls.isNeon ? 'monospace' : null,
+                    fontFamily: ls.isPixel
+                        ? kLsPixelFont
+                        : ls.isNeon
+                        ? 'monospace'
+                        : null,
                   ),
                 ),
               ],
@@ -1124,12 +1243,20 @@ class _Header extends StatelessWidget {
             icon: Icon(Icons.more_horiz_rounded, color: ls.isNeon ? ls.accent : ls.textDim),
             color: ls.isNeon ? const Color(0xFF0A1122) : ls.surface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : ls.isHolo ? 14 : Ls.rMd),
+              borderRadius: BorderRadius.circular(
+                ls.isPixel
+                    ? 3
+                    : ls.isNeon
+                    ? 8
+                    : ls.isHolo
+                    ? 14
+                    : Ls.rMd,
+              ),
               side: ls.isPixel || ls.isHolo
                   ? BorderSide(color: ls.line, width: 2)
                   : ls.isNeon
-                      ? BorderSide(color: ls.accent.withValues(alpha: 0.4), width: 1.2)
-                      : BorderSide.none,
+                  ? BorderSide(color: ls.accent.withValues(alpha: 0.4), width: 1.2)
+                  : BorderSide.none,
             ),
             onSelected: (v) {
               if (v == 'search') onSearch();
@@ -1140,34 +1267,43 @@ class _Header extends StatelessWidget {
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: 'search',
-                child: Row(children: [
-                  Icon(Icons.search_rounded, size: 18, color: ls.textDim),
-                  const SizedBox(width: 10),
-                  Text(lsT(context, '搜索聊天', 'Search chat'), style: TextStyle(color: ls.text, fontSize: 13.5)),
-                ]),
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, size: 18, color: ls.textDim),
+                    const SizedBox(width: 10),
+                    Text(lsT(context, '搜索聊天', 'Search chat'), style: TextStyle(color: ls.text, fontSize: 13.5)),
+                  ],
+                ),
               ),
               PopupMenuItem(
                 value: 'select',
-                child: Row(children: [
-                  Icon(Icons.checklist_rounded, size: 18, color: ls.textDim),
-                  const SizedBox(width: 10),
-                  Text(lsT(context, '多选消息', 'Select messages'), style: TextStyle(color: ls.text, fontSize: 13.5)),
-                ]),
+                child: Row(
+                  children: [
+                    Icon(Icons.checklist_rounded, size: 18, color: ls.textDim),
+                    const SizedBox(width: 10),
+                    Text(lsT(context, '多选消息', 'Select messages'), style: TextStyle(color: ls.text, fontSize: 13.5)),
+                  ],
+                ),
               ),
               PopupMenuItem(
                 value: 'trust',
                 enabled: trusted || canTrust,
-                child: Row(children: [
-                  Icon(trusted ? Icons.verified_user_rounded : Icons.add_moderator_outlined, size: 18, color: trusted ? ls.accent : ls.textDim),
-                  const SizedBox(width: 10),
-                  Text(
-                    trusted ? lsT(context, '移出可信设备', 'Remove trusted device') : lsT(context, '信任此设备', 'Trust this device'),
-                    style: TextStyle(color: trusted || canTrust ? ls.text : ls.textDim, fontSize: 13.5),
-                  ),
-                ]),
+                child: Row(
+                  children: [
+                    Icon(trusted ? Icons.verified_user_rounded : Icons.add_moderator_outlined, size: 18, color: trusted ? ls.accent : ls.textDim),
+                    const SizedBox(width: 10),
+                    Text(
+                      trusted ? lsT(context, '移出可信设备', 'Remove trusted device') : lsT(context, '信任此设备', 'Trust this device'),
+                      style: TextStyle(color: trusted || canTrust ? ls.text : ls.textDim, fontSize: 13.5),
+                    ),
+                  ],
+                ),
               ),
               const PopupMenuDivider(height: 8),
-              PopupMenuItem(value: 'clear', child: Text(lsT(context, '清空会话', 'Clear chat'), style: TextStyle(color: ls.text, fontSize: 13.5))),
+              PopupMenuItem(
+                value: 'clear',
+                child: Text(lsT(context, '清空会话', 'Clear chat'), style: TextStyle(color: ls.text, fontSize: 13.5)),
+              ),
             ],
           ),
         ],
@@ -1194,23 +1330,37 @@ class _EmptyHint extends StatelessWidget {
               width: 62,
               height: 62,
               decoration: BoxDecoration(
-                color: ls.isPixel ? LsColor.pixelYellow : ls.isNeon ? ls.accent.withValues(alpha: 0.10) : ls.isAurora ? const Color(0xD9FFFFFF) : ls.isHolo ? null : ls.accentSoft,
+                color: ls.isPixel
+                    ? LsColor.pixelYellow
+                    : ls.isNeon
+                    ? ls.accent.withValues(alpha: 0.10)
+                    : ls.isAurora
+                    ? const Color(0xD9FFFFFF)
+                    : ls.isHolo
+                    ? null
+                    : ls.accentSoft,
                 gradient: ls.isHolo ? LsColor.holoGrad2 : null,
-                borderRadius: BorderRadius.circular(ls.isPixel ? 3 : ls.isNeon ? 8 : 20),
+                borderRadius: BorderRadius.circular(
+                  ls.isPixel
+                      ? 3
+                      : ls.isNeon
+                      ? 8
+                      : 20,
+                ),
                 border: ls.isPixel
                     ? Border.all(color: LsColor.pixelInk, width: 2)
                     : ls.isHolo
-                        ? Border.all(color: LsColor.holoInk, width: 2)
-                        : ls.isNeon
-                            ? Border.all(color: ls.accent.withValues(alpha: 0.45))
-                            : ls.isAurora
-                                ? Border.all(color: Colors.white, width: 1.2)
-                                : null,
+                    ? Border.all(color: LsColor.holoInk, width: 2)
+                    : ls.isNeon
+                    ? Border.all(color: ls.accent.withValues(alpha: 0.45))
+                    : ls.isAurora
+                    ? Border.all(color: Colors.white, width: 1.2)
+                    : null,
                 boxShadow: ls.isPixel
                     ? const [BoxShadow(color: LsColor.pixelInk, offset: Offset(3, 3))]
                     : ls.isHolo
-                        ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(3, 3))]
-                        : null,
+                    ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(3, 3))]
+                    : null,
               ),
               child: Icon(
                 Icons.chat_bubble_outline_rounded,
@@ -1219,7 +1369,10 @@ class _EmptyHint extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            Text(lsT(context, '和 $alias 的会话', 'Chat with $alias'), style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600)),
+            Text(
+              lsT(context, '和 $alias 的会话', 'Chat with $alias'),
+              style: TextStyle(color: ls.text, fontSize: 15, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 6),
             Text(
               lsT(
@@ -1266,29 +1419,43 @@ class _TimeDivider extends StatelessWidget {
             color: ls.isPixel
                 ? ls.surface
                 : ls.isNeon
-                    ? const Color(0xFF0A1322)
-                    : ls.isHolo
-                        ? Colors.white
-                        : ls.isAurora
-                            ? const Color(0xB8FFFFFF)
-                            : ls.surfaceAlt,
-            borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 4 : 999),
+                ? const Color(0xFF0A1322)
+                : ls.isHolo
+                ? Colors.white
+                : ls.isAurora
+                ? const Color(0xB8FFFFFF)
+                : ls.surfaceAlt,
+            borderRadius: BorderRadius.circular(
+              ls.isPixel
+                  ? 2
+                  : ls.isNeon
+                  ? 4
+                  : 999,
+            ),
             border: ls.isPixel
                 ? Border.all(color: LsColor.pixelInk, width: 1.8)
                 : ls.isHolo
-                    ? Border.all(color: LsColor.holoInk, width: 1.6)
-                    : ls.isNeon
-                        ? Border.all(color: ls.accent.withValues(alpha: 0.35))
-                        : null,
+                ? Border.all(color: LsColor.holoInk, width: 1.6)
+                : ls.isNeon
+                ? Border.all(color: ls.accent.withValues(alpha: 0.35))
+                : null,
             boxShadow: ls.isHolo ? const [BoxShadow(color: LsColor.holoInk, offset: Offset(1.5, 1.5))] : null,
           ),
           child: Text(
             _label,
             style: TextStyle(
-              color: ls.isPixel || ls.isHolo ? LsColor.holoInk : ls.isNeon ? ls.accent.withValues(alpha: 0.85) : ls.textDim,
+              color: ls.isPixel || ls.isHolo
+                  ? LsColor.holoInk
+                  : ls.isNeon
+                  ? ls.accent.withValues(alpha: 0.85)
+                  : ls.textDim,
               fontSize: ls.isPixel ? 10 : 10.5,
               fontWeight: ls.isNeon || ls.isPixel ? FontWeight.w700 : FontWeight.w500,
-              fontFamily: ls.isPixel ? kLsPixelFont : ls.isNeon ? 'monospace' : null,
+              fontFamily: ls.isPixel
+                  ? kLsPixelFont
+                  : ls.isNeon
+                  ? 'monospace'
+                  : null,
               letterSpacing: ls.isNeon ? 0.5 : 0,
             ),
           ),
@@ -1407,11 +1574,11 @@ class _Bubble extends StatelessWidget {
     final bubbleStyle = LsPersonalizationScope.of(context).bubbleStyle;
     final radius = switch (bubbleStyle) {
       LsBubbleStyle.theme => BorderRadius.only(
-          topLeft: rMain,
-          topRight: rMain,
-          bottomLeft: out ? rMain : rTail,
-          bottomRight: out ? rTail : rMain,
-        ),
+        topLeft: rMain,
+        topRight: rMain,
+        bottomLeft: out ? rMain : rTail,
+        bottomRight: out ? rTail : rMain,
+      ),
       LsBubbleStyle.rounded => BorderRadius.circular(22),
       LsBubbleStyle.compact => BorderRadius.circular(10),
       LsBubbleStyle.classic => BorderRadius.circular(3),
@@ -1425,8 +1592,16 @@ class _Bubble extends StatelessWidget {
     final fileFg = out ? outFg : (isHardInk ? const Color(0xFF17142B) : ls.accent);
     final fileBoxBg = out
         ? (ls.isHolo ? Colors.white.withValues(alpha: 0.55) : Colors.white.withValues(alpha: 0.18))
-        : (ls.isPixel ? LsColor.pixelYellow : ls.isHolo ? const Color(0xFFF1EEFF) : ls.accentSoft);
-    final fileRadius = ls.isPixel ? 2.0 : ls.isNeon ? 4.0 : 10.0;
+        : (ls.isPixel
+              ? LsColor.pixelYellow
+              : ls.isHolo
+              ? const Color(0xFFF1EEFF)
+              : ls.accentSoft);
+    final fileRadius = ls.isPixel
+        ? 2.0
+        : ls.isNeon
+        ? 4.0
+        : 10.0;
 
     final content = message.kind == ChatMessageKind.text
         ? GestureDetector(
@@ -1452,7 +1627,12 @@ class _Bubble extends StatelessWidget {
                           style: TextStyle(color: out ? outFg : ls.accent, fontSize: 10, fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 1),
-                        Text(replyPreview!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: out ? outFg.withValues(alpha: 0.9) : ls.textDim, fontSize: 11.5, height: 1.3)),
+                        Text(
+                          replyPreview!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: out ? outFg.withValues(alpha: 0.9) : ls.textDim, fontSize: 11.5, height: 1.3),
+                        ),
                       ],
                     ),
                   ),
@@ -1478,7 +1658,13 @@ class _Bubble extends StatelessWidget {
               children: [
                 if (_isImage) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 3 : 12),
+                    borderRadius: BorderRadius.circular(
+                      ls.isPixel
+                          ? 2
+                          : ls.isNeon
+                          ? 3
+                          : 12,
+                    ),
                     child: message.localPath!.startsWith('content://')
                         ? Image(
                             image: ResizeImage.resizeIfNeeded(640, null, ContentUriImage(Uri.parse(message.localPath!))),
@@ -1559,7 +1745,11 @@ class _Bubble extends StatelessWidget {
                               Text(
                                 incomingProgress <= 0
                                     ? lsT(context, '正在接收…', 'Receiving…')
-                                    : lsT(context, '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%', 'Receiving ${(incomingProgress * 100).clamp(0, 100).round()}%'),
+                                    : lsT(
+                                        context,
+                                        '正在接收 ${(incomingProgress * 100).clamp(0, 100).round()}%',
+                                        'Receiving ${(incomingProgress * 100).clamp(0, 100).round()}%',
+                                      ),
                                 style: TextStyle(
                                   color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,
@@ -1572,7 +1762,11 @@ class _Bubble extends StatelessWidget {
                               Text(
                                 outgoingProgress <= 0
                                     ? lsT(context, '正在发送…', 'Sending…')
-                                    : lsT(context, '正在发送 ${(outgoingProgress * 100).clamp(0, 100).round()}%', 'Sending ${(outgoingProgress * 100).clamp(0, 100).round()}%'),
+                                    : lsT(
+                                        context,
+                                        '正在发送 ${(outgoingProgress * 100).clamp(0, 100).round()}%',
+                                        'Sending ${(outgoingProgress * 100).clamp(0, 100).round()}%',
+                                      ),
                                 style: TextStyle(
                                   color: out ? outFg.withValues(alpha: 0.9) : ls.textDim,
                                   fontSize: 10.5,
@@ -1606,85 +1800,92 @@ class _Bubble extends StatelessWidget {
       child: Align(
         alignment: out ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.74).clamp(220.0, 560.0)),
-        padding: EdgeInsets.fromLTRB(ls.isPixel ? 12 : 14, ls.isPixel ? 9 : 10, ls.isPixel ? 12 : 14, 8),
-        decoration: BoxDecoration(
-          gradient: bubbleGradient,
-          color: bubbleBg,
-          borderRadius: radius,
-          border: borderColor == null ? null : Border.all(color: borderColor, width: borderWidth),
-          boxShadow: shadow,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            content,
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selecting) ...[
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onToggleSelect,
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(
-                        selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                        size: 17,
-                        color: out ? outFg : ls.accent,
+          margin: const EdgeInsets.only(bottom: 10),
+          constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.74).clamp(220.0, 560.0)),
+          padding: EdgeInsets.fromLTRB(ls.isPixel ? 12 : 14, ls.isPixel ? 9 : 10, ls.isPixel ? 12 : 14, 8),
+          decoration: BoxDecoration(
+            gradient: bubbleGradient,
+            color: bubbleBg,
+            borderRadius: radius,
+            border: borderColor == null ? null : Border.all(color: borderColor, width: borderWidth),
+            boxShadow: shadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              const SizedBox(height: 4),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selecting) ...[
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onToggleSelect,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 17,
+                          color: out ? outFg : ls.accent,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 2),
+                  ],
+                  Text(
+                    _hhmm(message.time),
+                    style: TextStyle(
+                      color: metaColor,
+                      fontSize: 10.5,
+                      height: 1.2,
+                      fontFamily: ls.isNeon ? 'monospace' : null,
+                    ),
                   ),
-                  const SizedBox(width: 2),
-                ],
-                Text(
-                  _hhmm(message.time),
-                  style: TextStyle(
-                    color: metaColor,
-                    fontSize: 10.5,
-                    height: 1.2,
-                    fontFamily: ls.isNeon ? 'monospace' : null,
-                  ),
-                ),
-                if (onReply != null && message.status == ChatMessageStatus.done) ...[
-                  const SizedBox(width: 6),
-                  _MetaAction(label: lsT(context, '回复', 'Reply'), icon: Icons.reply_rounded, color: out ? outFg : ls.text, onTap: onReply!),
-                ],
-                if (out) ...[
-                  const SizedBox(width: 5),
-                  if (message.status == ChatMessageStatus.failed)
-                    _MetaAction(label: lsT(context, '重试', 'Retry'), icon: Icons.refresh_rounded, color: outFg, onTap: onRetry)
-                  else ...[
-                    Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: _statusIcon(message.status, outFg)),
-                    const SizedBox(width: 3),
+                  if (onReply != null && message.status == ChatMessageStatus.done) ...[
+                    const SizedBox(width: 6),
+                    _MetaAction(
+                      label: lsT(context, '回复', 'Reply'),
+                      icon: Icons.reply_rounded,
+                      color: out ? outFg : ls.accent,
+                      radius: _metaRadius,
+                      onTap: onReply!,
+                    ),
+                  ],
+                  if (out) ...[
+                    const SizedBox(width: 5),
+                    if (message.status == ChatMessageStatus.failed)
+                      _MetaAction(label: lsT(context, '重试', 'Retry'), icon: Icons.refresh_rounded, color: outFg, radius: _metaRadius, onTap: onRetry)
+                    else ...[
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: _statusIcon(message.status, outFg)),
+                      const SizedBox(width: 3),
+                      Text(
+                        message.status == ChatMessageStatus.done ? lsT(context, '已发送', 'Sent') : lsT(context, '发送中', 'Sending'),
+                        style: TextStyle(color: outFg.withValues(alpha: 0.9), fontSize: 10.5, height: 1.2),
+                      ),
+                    ],
+                  ],
+                  if (message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file && message.localPath != null) ...[
+                    const SizedBox(width: 6),
+                    _MetaAction(
+                      label: lsT(context, '打开', 'Open'),
+                      icon: Icons.open_in_new_rounded,
+                      color: out ? outFg : ls.accent,
+                      radius: _metaRadius,
+                      onTap: onOpen,
+                    ),
+                  ] else if (!out && message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file) ...[
+                    const SizedBox(width: 6),
                     Text(
-                      message.status == ChatMessageStatus.done ? lsT(context, '已发送', 'Sent') : lsT(context, '发送中', 'Sending'),
-                      style: TextStyle(color: outFg.withValues(alpha: 0.9), fontSize: 10.5, height: 1.2),
+                      lsT(context, '已保存', 'Saved'),
+                      style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
                     ),
                   ],
                 ],
-                if (message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file && message.localPath != null) ...[
-                  const SizedBox(width: 6),
-                  _MetaAction(
-                    label: lsT(context, '打开', 'Open'),
-                    icon: Icons.open_in_new_rounded,
-                    color: out ? outFg : ls.text,
-                    onTap: onOpen,
-                  ),
-                ] else if (!out && message.status == ChatMessageStatus.done && message.kind == ChatMessageKind.file) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    lsT(context, '已保存', 'Saved'),
-                    style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1708,6 +1909,14 @@ class _Bubble extends StatelessWidget {
         );
     }
   }
+
+  double get _metaRadius => ls.isPixel
+      ? 3
+      : ls.isNeon
+      ? 6
+      : ls.isHolo
+      ? 10
+      : 999;
 
   /// 本地已经落盘的图片才做缩略图，其余仍走文件气泡
   bool get _isImage {
@@ -1745,7 +1954,13 @@ class _CompletionBurstState extends State<_CompletionBurst> with SingleTickerPro
   @override
   Widget build(BuildContext context) {
     final ls = widget.ls;
-    final colors = [ls.accent, ...ls.bubbleOut, if (ls.isPixel) LsColor.pixelYellow, if (ls.isNeon) LsColor.neonMagenta, if (ls.isHolo) const Color(0xFFFF8FD0)];
+    final colors = [
+      ls.accent,
+      ...ls.bubbleOut,
+      if (ls.isPixel) LsColor.pixelYellow,
+      if (ls.isNeon) LsColor.neonMagenta,
+      if (ls.isHolo) const Color(0xFFFF8FD0),
+    ];
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
@@ -1788,8 +2003,15 @@ class _CompletionBurstState extends State<_CompletionBurst> with SingleTickerPro
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  decoration: BoxDecoration(color: ls.surface, borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 14), border: Border.all(color: ls.accent.withValues(alpha: 0.55))),
-                  child: Text(widget.label, style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w800, fontFamily: ls.isPixel ? kLsPixelFont : null)),
+                  decoration: BoxDecoration(
+                    color: ls.surface,
+                    borderRadius: BorderRadius.circular(ls.isPixel ? 3 : 14),
+                    border: Border.all(color: ls.accent.withValues(alpha: 0.55)),
+                  ),
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w800, fontFamily: ls.isPixel ? kLsPixelFont : null),
+                  ),
                 ),
               ],
             ),
@@ -1850,9 +2072,10 @@ class _MetaAction extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
+  final double radius;
   final VoidCallback onTap;
 
-  const _MetaAction({required this.label, required this.icon, required this.color, required this.onTap});
+  const _MetaAction({required this.label, required this.icon, required this.color, this.radius = 999, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1864,11 +2087,11 @@ class _MetaAction extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 32, minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withValues(alpha: 0.38)),
+            color: color.withValues(alpha: 0.13),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: color.withValues(alpha: 0.16)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1876,7 +2099,10 @@ class _MetaAction extends StatelessWidget {
             children: [
               Icon(icon, size: 13, color: color),
               const SizedBox(width: 4),
-              Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, height: 1.1)),
+              Text(
+                label,
+                style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, height: 1.1),
+              ),
             ],
           ),
         ),
@@ -2074,7 +2300,7 @@ class _Composer extends StatelessWidget {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   disabledBorder: InputBorder.none,
-            hintText: enabled ? lsT(context, '发送消息…', 'Send a message…') : lsT(context, '设备不在线', 'Device offline'),
+                  hintText: enabled ? lsT(context, '发送消息…', 'Send a message…') : lsT(context, '设备不在线', 'Device offline'),
                   hintStyle: TextStyle(color: ls.textDim, fontSize: ls.isPixel ? 12.5 : 14),
                   contentPadding: const EdgeInsets.symmetric(vertical: 11),
                 ),
@@ -2107,7 +2333,9 @@ class _Composer extends StatelessWidget {
     );
     final quoted = replyingTo;
     if (quoted == null) return composer;
-    final quoteText = quoted.kind == ChatMessageKind.text ? (quoted.text ?? '').replaceAll('\n', ' ') : (quoted.fileName ?? lsT(context, '文件', 'File'));
+    final quoteText = quoted.kind == ChatMessageKind.text
+        ? (quoted.text ?? '').replaceAll('\n', ' ')
+        : (quoted.fileName ?? lsT(context, '文件', 'File'));
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -2131,7 +2359,12 @@ class _Composer extends StatelessWidget {
                       quoted.outgoing ? lsT(context, '回复我', 'Replying to yourself') : lsT(context, '回复对方', 'Replying to peer'),
                       style: TextStyle(color: ls.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
                     ),
-                    Text(quoteText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 11.5)),
+                    Text(
+                      quoteText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ls.text, fontSize: 11.5),
+                    ),
                   ],
                 ),
               ),

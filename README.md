@@ -16,13 +16,13 @@
 
 都在 [Releases](https://github.com/dekaron9989-code/LanSend/releases)：
 
-- **Windows 1.7.10**：`LanSend_1.7.10_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10) 的 Assets 中）
-- **安卓 1.10.11**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10)）
-  - `LanShare-1.10.11-arm64-v8a.apk` — 47.1 MB，绝大多数手机
-  - `LanShare-1.10.11-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
-  - `LanShare-1.10.11-x86_64.apk` — 49.6 MB，模拟器 / x86 平板
+- **Windows 1.7.11**：`LanSend_1.7.11_x64-setup.exe`（NSIS 安装包，放在 [当前稳定版 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.11) 的 Assets 中）
+- **安卓 1.10.12**：按 CPU 架构分包，只装对应自己机型的那一个即可（[Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.11)）
+  - `LanShare-1.10.12-arm64-v8a.apk` — 47.1 MB，绝大多数手机
+  - `LanShare-1.10.12-armeabi-v7a.apk` — 39.8 MB，老 32 位设备
+  - `LanShare-1.10.12-x86_64.apk` — 49.6 MB，模拟器 / x86 平板
 
-Windows 与 Android 共四个安装包统一放在同一个 [v1.7.10 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.10) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.11。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
+Windows 与 Android 共四个安装包统一放在同一个 [v1.7.11 Release](https://github.com/dekaron9989-code/LanSend/releases/tag/v1.7.11) 中；Release 标签对应桌面端版本，Android 资产版本为 1.10.12。SHA-256 与修复说明写在该 Release 正文中。Windows 安装包未做商业代码签名；Android 三包使用同一发布证书签名，可覆盖升级旧版。
 
 ## 目录
 
@@ -67,8 +67,18 @@ android/   安卓端源码（LocalSend 1.19.1 的二次开发分支，只保留 
 | 主题包切换：紫罗兰 / 青蓝 / 琥珀 / 石墨，每包自带明暗两版 | — | ✅ 1.4.0 |
 | 接收前可用空间检查（不足时明确拒绝并保留已有分片） | ✅ 1.7.10 | ✅ 1.10.11 |
 | 未完成接收数据管理（单项 / 全部清理，保护无关文件） | ✅ 1.7.10 | ✅ 1.10.11 |
+| 新版安卓界面：悬浮圆角导航、渐变主卡、分区标题、消息操作胶囊 | — | ✅ 1.10.12 |
+| 安卓多选模式停在当前位置，不再跳到消息顶部 | — | ✅ 1.10.12 |
 
-## 当前版本（桌面端 1.7.10 / 安卓端 1.10.11）
+## 当前版本（桌面端 1.7.11 / 安卓端 1.10.12）
+
+### 安卓端 1.10.12 · 全新界面与多选定位修复
+
+- 首页重做信息层级：品牌眉题、大字号标题、渐变「群发文件」主入口，以及更统一的手动连接、扫码连接、本机地址、附近设备和最近会话卡片。接收与设置页采用同一套标题、分区和卡片语言，日常操作入口保持原功能与位置。
+- 底部改为圆角悬浮导航坞，当前栏目用渐变胶囊突出显示，图标与文字一起对齐；保留未读数提醒，并适配既有 13 套主题的明暗、材质、像素、全息与 HUD 风格，可在设置中随时切换并持久化。
+- 消息视图更清爽：收发气泡保持清晰对比，送达到信文件的操作收进紫色圆角按钮；多选时不再把整页滚回第一排消息，短提示“轻点消息即可选择”配合全选、删除和退出按钮，方便在原来的阅读位置继续操作。
+- 进度页的自动关闭倒计时只在本应用前台且传输已经完成时计时；退到后台时释放计时器，回到前台再从 3 秒重新开始，不改变手动关闭与传输本身。
+- 三架构发布包均为 `1.10.12+31`，沿用同一发布证书。已在 x86_64 模拟器覆盖安装并检查浅色、深色与像素主题的首页、接收、设置、会话气泡和多选定位；桌面端 1.7.11 与本轮安卓版同批发布，桌面功能与 1.7.10 相同。
 
 ### 桌面端 1.7.10 · 更顺手的文件操作与更可靠的续传
 

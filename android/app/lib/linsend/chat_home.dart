@@ -106,10 +106,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     final ls = LsColor.of(context);
     final alias = context.ref.watch(settingsProvider.select((s) => s.alias));
     final devicesState = context.ref.watch(nearbyDevicesProvider);
-    final devices = devicesState.allDevices.values
-        .where((d) => d.channels.whereType<HttpChannel>().any((c) => c.outbound == ChannelOutbound.reachable))
-        .toList()
-      ..sort((a, b) => a.alias.toLowerCase().compareTo(b.alias.toLowerCase()));
+    final devices =
+        devicesState.allDevices.values.where((d) => d.channels.whereType<HttpChannel>().any((c) => c.outbound == ChannelOutbound.reachable)).toList()
+          ..sort((a, b) => a.alias.toLowerCase().compareTo(b.alias.toLowerCase()));
 
     return AnimatedBuilder(
       animation: ChatStore.instance,
@@ -128,7 +127,8 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               if (peers.isNotEmpty) ...[
                 LsSectionHeader(title: lsT(context, '最近会话 · ${peers.length}', 'Recent chats · ${peers.length}')),
                 ...peers.map((peer) {
-                  final device = context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
+                  final device =
+                      context.read(nearbyDevicesProvider).allDevices.values.firstWhereOrNull((d) => d.fingerprint == peer.fingerprint) ??
                       context.read(lastDevicesProvider).firstWhereOrNull((d) => d.fingerprint == peer.fingerprint);
                   return _peerTile(ls, peer, device);
                 }),
@@ -155,21 +155,14 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     );
   }
 
-  /// 快捷连接：手动连接 / 扫码连接，两个入口并排放在地址卡下方，所有主题统一
+  /// 快捷操作：一张主推的渐变「群发」入口，加两张并排的连接卡。
   Widget _quickActions(BuildContext context, LsColor ls) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(Ls.pagePad, 10, Ls.pagePad, 0),
       child: Column(
         children: [
-          _quickTile(
-            context,
-            ls,
-            icon: Icons.send_to_mobile_rounded,
-            title: lsT(context, '群发文件', 'Send to multiple'),
-            subtitle: lsT(context, '先选文件，再选择一台或多台附近设备', 'Pick files, then choose one or more nearby devices'),
-            onTap: () => context.push(() => const MultiSendPage()),
-          ),
-          const SizedBox(height: 8),
+          _primarySend(context, ls),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -200,6 +193,125 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     );
   }
 
+  Widget _primarySend(BuildContext context, LsColor ls) {
+    final fg = ls.bubbleOutText;
+    final hard = ls.isPixel || ls.isHolo;
+    final radius = ls.cardRadius;
+    final title = lsT(context, '群发文件', 'Send to multiple');
+    final subtitle = lsT(context, '选好文件，再一次发给多台设备', 'Pick files, then choose nearby devices');
+    return Semantics(
+      button: true,
+      label: '$title，$subtitle',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.push(() => const MultiSendPage()),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: ls.bubbleOut, begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(radius),
+            border: hard
+                ? Border.all(color: ls.line, width: ls.cardBorderWidth)
+                : ls.isAurora
+                ? Border.all(color: Colors.white.withValues(alpha: 0.46), width: 1.2)
+                : null,
+            boxShadow: hard
+                ? ls.cardShadow
+                : [
+                    BoxShadow(
+                      color: ls.bubbleOut.first.withValues(alpha: ls.isDark ? 0.30 : 0.24),
+                      blurRadius: 22,
+                      offset: const Offset(0, 9),
+                    ),
+                  ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: Stack(
+              children: [
+                Positioned(
+                  right: -26,
+                  top: -42,
+                  child: Container(
+                    width: 130,
+                    height: 130,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: fg.withValues(alpha: 0.07)),
+                  ),
+                ),
+                Positioned(
+                  right: 46,
+                  bottom: -48,
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: fg.withValues(alpha: 0.05)),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              lsT(context, '快速分享', 'QUICK SHARE').toUpperCase(),
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.76),
+                                fontSize: ls.isPixel ? 8.5 : 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: ls.isNeon ? 1.6 : 1.1,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              title,
+                              style: TextStyle(
+                                color: fg,
+                                fontSize: ls.isPixel ? 17 : 19,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: ls.isNeon
+                                    ? 1
+                                    : ls.isXuan
+                                    ? 1.2
+                                    : -0.25,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: fg.withValues(alpha: 0.82), fontSize: ls.isPixel ? 10 : 11.5, height: 1.25),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: fg.withValues(alpha: 0.16),
+                          shape: hard ? BoxShape.rectangle : BoxShape.circle,
+                          borderRadius: hard ? BorderRadius.circular(ls.isPixel ? 3 : 14) : null,
+                          border: Border.all(color: fg.withValues(alpha: 0.28)),
+                        ),
+                        child: Icon(Icons.send_rounded, size: 21, color: fg),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _quickTile(
     BuildContext context,
     LsColor ls, {
@@ -211,17 +323,17 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     final iconBg = ls.isPixel
         ? LsColor.pixelYellow
         : ls.isHolo
-            ? Colors.white
-            : ls.isNeon
-                ? ls.accent.withValues(alpha: 0.12)
-                : ls.accentSoft;
+        ? Colors.white
+        : ls.isNeon
+        ? ls.accent.withValues(alpha: 0.12)
+        : ls.accentSoft;
     final iconFg = ls.isPixel
         ? LsColor.pixelInk
         : ls.isHolo
-            ? LsColor.holoInk
-            : ls.isNeon
-                ? ls.accent
-                : ls.accent;
+        ? LsColor.holoInk
+        : ls.isNeon
+        ? ls.accent
+        : ls.accent;
     return LsCard(
       padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
       onTap: onTap,
@@ -232,25 +344,41 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             height: 36,
             decoration: BoxDecoration(
               color: iconBg,
-              borderRadius: BorderRadius.circular(ls.isPixel ? 2 : ls.isNeon ? 6 : 11),
+              borderRadius: BorderRadius.circular(
+                ls.isPixel
+                    ? 2
+                    : ls.isNeon
+                    ? 6
+                    : ls.isHolo
+                    ? 10
+                    : 12,
+              ),
               border: ls.isPixel
                   ? Border.all(color: LsColor.pixelInk, width: 1.8)
                   : ls.isHolo
-                      ? Border.all(color: LsColor.holoInk, width: 1.6)
-                      : ls.isNeon
-                          ? Border.all(color: ls.accent.withValues(alpha: 0.45), width: 1)
-                          : null,
+                  ? Border.all(color: LsColor.holoInk, width: 1.6)
+                  : ls.isNeon
+                  ? Border.all(color: ls.accent.withValues(alpha: 0.45), width: 1)
+                  : null,
             ),
-            child: Icon(icon, size: 18, color: iconFg),
+            child: Icon(icon, size: 19, color: iconFg),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2)),
-                const SizedBox(height: 2),
-                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2)),
+                Text(
+                  title,
+                  style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.2),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: ls.textDim, fontSize: 10.5, height: 1.2),
+                ),
               ],
             ),
           ),
@@ -316,30 +444,74 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         children: [
           Row(
             children: [
-              Text(
-                lsT(context, '会话', 'Chats'),
-                style: TextStyle(
-                  color: ls.text,
-                  fontSize: ls.isPixel ? 24 : 27,
-                  fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
-                  letterSpacing: ls.isNeon ? 2 : ls.isPixel ? 1 : -0.3,
-                  height: 1.1,
-                ),
-              ),
-              if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, top: 3), child: PixelCursor(height: 20)),
-              if (ls.isNeon) Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: LsColor.neonCyan.withValues(alpha: 0.10),
-                    border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.45)),
-                    borderRadius: BorderRadius.circular(3),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    ls.isPixel
+                        ? 'LANSHARE_'
+                        : ls.isNeon
+                        ? '// LANSHARE'
+                        : 'LANSHARE',
+                    style: TextStyle(
+                      color: ls.accent,
+                      fontSize: ls.isPixel ? 8.5 : 9,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: ls.isNeon ? 1.5 : 1.8,
+                      height: 1.2,
+                      fontFamily: ls.isPixel
+                          ? kLsPixelFont
+                          : ls.isNeon
+                          ? 'monospace'
+                          : null,
+                    ),
                   ),
-                  child: Text('v${AppBuildInfo.version}', style: const TextStyle(color: LsColor.neonCyan, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
-                ),
+                  const SizedBox(height: 1),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        lsT(context, '会话', 'Chats'),
+                        style: TextStyle(
+                          color: ls.text,
+                          fontSize: ls.isPixel ? 24 : 27,
+                          fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w800,
+                          letterSpacing: ls.isNeon
+                              ? 2
+                              : ls.isPixel
+                              ? 1
+                              : -0.4,
+                          height: 1.1,
+                        ),
+                      ),
+                      if (ls.isPixel) Padding(padding: const EdgeInsets.only(left: 7, bottom: 1), child: PixelCursor(height: 19)),
+                      if (ls.isNeon)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8, bottom: 2),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: LsColor.neonCyan.withValues(alpha: 0.10),
+                              border: Border.all(color: LsColor.neonCyan.withValues(alpha: 0.45)),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                            child: Text(
+                              'v${AppBuildInfo.version}',
+                              style: const TextStyle(color: LsColor.neonCyan, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      if (ls.isHolo)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 7, bottom: 1),
+                          child: LsSparkle(size: 16, color: Color(0xFFEDB83D)),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-              if (ls.isHolo) const Padding(padding: EdgeInsets.only(left: 7, top: 3), child: LsSparkle(size: 17, color: Color(0xFFFFE066))),
               const Spacer(),
               AnimatedBuilder(
                 animation: MultiSendQueue.instance,
@@ -349,7 +521,11 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     LsIconButton(
                       icon: Icons.list_alt_rounded,
                       semanticLabel: MultiSendQueue.instance.activeCount > 0
-                          ? lsT(context, '任务中心，${MultiSendQueue.instance.activeCount} 个活动任务', 'Task center, ${MultiSendQueue.instance.activeCount} active tasks')
+                          ? lsT(
+                              context,
+                              '任务中心，${MultiSendQueue.instance.activeCount} 个活动任务',
+                              'Task center, ${MultiSendQueue.instance.activeCount} active tasks',
+                            )
                           : lsT(context, '任务中心', 'Task center'),
                       onPressed: () => context.push(() => const TaskCenterPage()),
                     ),
@@ -362,7 +538,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(color: ls.accent, borderRadius: BorderRadius.circular(8)),
-                          child: Text('${MultiSendQueue.instance.activeCount}', style: TextStyle(color: ls.bubbleOutText, fontSize: 9, fontWeight: FontWeight.w800, height: 1.1)),
+                          child: Text(
+                            '${MultiSendQueue.instance.activeCount}',
+                            style: TextStyle(color: ls.bubbleOutText, fontSize: 9, fontWeight: FontWeight.w800, height: 1.1),
+                          ),
                         ),
                       ),
                   ],
@@ -371,7 +550,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               const SizedBox(width: 8),
               LsIconButton(
                 icon: Icons.radar_rounded,
-                semanticLabel: _scanning ? lsT(context, '正在搜索附近设备', 'Searching for nearby devices') : lsT(context, '搜索附近设备', 'Search for nearby devices'),
+                semanticLabel: _scanning
+                    ? lsT(context, '正在搜索附近设备', 'Searching for nearby devices')
+                    : lsT(context, '搜索附近设备', 'Search for nearby devices'),
                 busy: _scanning,
                 onPressed: _scan,
               ),
@@ -379,20 +560,42 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               LsIconButton(icon: Icons.qr_code_scanner_rounded, semanticLabel: lsT(context, '扫码连接', 'Scan QR to connect'), onPressed: _scanConnect),
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
+          const SizedBox(height: 9),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: ls.surfaceAlt.withValues(alpha: ls.isDark ? 0.74 : 0.82),
+              borderRadius: BorderRadius.circular(
+                ls.isPixel
+                    ? 3
+                    : ls.isNeon
+                    ? 5
+                    : 999,
               ),
-              const SizedBox(width: 6),
-              Text(
-                lsT(context, '我是「$alias」 · $onlineCount 台设备在线', 'I’m “$alias” · $onlineCount devices online'),
-                style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.2),
-              ),
-            ],
+              border: Border.all(color: ls.line.withValues(alpha: 0.8), width: ls.isPixel || ls.isHolo ? 1.4 : 1),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: ls.isNeon ? ls.accent : const Color(0xFF22C55E),
+                    shape: ls.isPixel ? BoxShape.rectangle : BoxShape.circle,
+                    boxShadow: ls.isNeon ? [BoxShadow(color: ls.accent.withValues(alpha: 0.55), blurRadius: 5)] : null,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    lsT(context, '我是「$alias」 · $onlineCount 台设备在线', 'I’m “$alias” · $onlineCount devices online'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ls.textDim, fontSize: 11.3, fontWeight: FontWeight.w500, height: 1.2),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -459,7 +662,13 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
         decoration: BoxDecoration(
           color: ls.surfaceAlt.withValues(alpha: ls.isDark ? 0.78 : 0.9),
-          borderRadius: BorderRadius.circular(ls.isPixel ? 4 : ls.isNeon ? 10 : 18),
+          borderRadius: BorderRadius.circular(
+            ls.isPixel
+                ? 4
+                : ls.isNeon
+                ? 10
+                : 18,
+          ),
           border: Border.all(color: ls.line, width: ls.isPixel || ls.isHolo ? 1.6 : 1),
         ),
         child: Row(
@@ -563,12 +772,12 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
           colors: ls.isXuan
               ? const [Color(0xFFFFFDF8), Color(0xFFF3EADC)]
               : ls.isObsidian
-                  ? const [Color(0xFF17171B), Color(0xFF0C0C0F)]
-                  : ls.isAbyss
-                      ? const [Color(0xFF0B2A38), Color(0xFF061B26)]
-                      : ls.isMist
-                          ? const [Color(0xFFFFFFFF), Color(0xFFEAF2F6)]
-                          : const [Color(0xFFFFFFFF), Color(0xFFEDF1FA)],
+              ? const [Color(0xFF17171B), Color(0xFF0C0C0F)]
+              : ls.isAbyss
+              ? const [Color(0xFF0B2A38), Color(0xFF061B26)]
+              : ls.isMist
+              ? const [Color(0xFFFFFFFF), Color(0xFFEAF2F6)]
+              : const [Color(0xFFFFFFFF), Color(0xFFEDF1FA)],
         ),
         borderRadius: BorderRadius.circular(ls.cardRadius),
         border: Border.all(color: ls.line, width: ls.cardBorderWidth),
@@ -589,7 +798,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                 ),
               ),
               const SizedBox(width: 7),
-              Text('本机地址', style: TextStyle(color: ls.textDim, fontSize: 11.5, fontWeight: FontWeight.w500)),
+              Text(
+                '本机地址',
+                style: TextStyle(color: ls.textDim, fontSize: 11.5, fontWeight: FontWeight.w500),
+              ),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -637,7 +849,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     children: [
                       Icon(Icons.radar_rounded, size: 15, color: onAccent),
                       const SizedBox(width: 6),
-                      Text('扫描', style: TextStyle(color: onAccent, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      Text(
+                        '扫描',
+                        style: TextStyle(color: onAccent, fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
                     ],
                   ),
                 ),
@@ -681,7 +896,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
             children: [
               Icon(Icons.lan_outlined, size: 14, color: iconColor),
               const SizedBox(width: 6),
-              Text('本机地址', style: TextStyle(color: iconColor, fontSize: 11.5, fontWeight: FontWeight.w500)),
+              Text(
+                '本机地址',
+                style: TextStyle(color: iconColor, fontSize: 11.5, fontWeight: FontWeight.w500),
+              ),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -727,7 +945,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                     children: [
                       Icon(Icons.radar_rounded, size: 15, color: btnFg),
                       const SizedBox(width: 6),
-                      Text('扫描', style: TextStyle(color: btnFg, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      Text(
+                        '扫描',
+                        style: TextStyle(color: btnFg, fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
                     ],
                   ),
                 ),
@@ -759,7 +980,16 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               children: [
                 Row(
                   children: [
-                    const Text('LANSEND // NODE', style: TextStyle(color: LsColor.neonCyan, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.4)),
+                    const Text(
+                      'LANSEND // NODE',
+                      style: TextStyle(
+                        color: LsColor.neonCyan,
+                        fontSize: 9.5,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
                     const Spacer(),
                     Container(
                       width: 6,
@@ -771,7 +1001,16 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                       ),
                     ),
                     const SizedBox(width: 5),
-                    const Text('ONLINE', style: TextStyle(color: LsColor.neonLime, fontSize: 9, fontFamily: 'monospace', fontWeight: FontWeight.w700, letterSpacing: 1.0)),
+                    const Text(
+                      'ONLINE',
+                      style: TextStyle(
+                        color: LsColor.neonLime,
+                        fontSize: 9,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -812,7 +1051,9 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               ],
             ),
           ),
-          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _HudCornerPainter(LsColor.neonCyan.withValues(alpha: 0.85))))),
+          Positioned.fill(
+            child: IgnorePointer(child: CustomPaint(painter: _HudCornerPainter(LsColor.neonCyan.withValues(alpha: 0.85)))),
+          ),
         ],
       ),
     );
@@ -827,7 +1068,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         children: [
           Row(
             children: [
-              const Text('本机地址', style: TextStyle(color: LsColor.pixelInk, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+              const Text(
+                '本机地址',
+                style: TextStyle(color: LsColor.pixelInk, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6),
+              ),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -837,7 +1081,13 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                 ),
                 child: Text(
                   https ? 'HTTPS ON' : 'HTTP ON',
-                  style: const TextStyle(color: LsColor.pixelInk, fontSize: 7.5, fontFamily: kLsPixelLatin, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+                  style: const TextStyle(
+                    color: LsColor.pixelInk,
+                    fontSize: 7.5,
+                    fontFamily: kLsPixelLatin,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
                 ),
               ),
             ],
@@ -887,7 +1137,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               children: [
                 Row(
                   children: [
-                    const Text('本机地址', style: TextStyle(color: Color(0xB317142B), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.7)),
+                    const Text(
+                      '本机地址',
+                      style: TextStyle(color: Color(0xB317142B), fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.7),
+                    ),
                     const Spacer(),
                     Transform.rotate(
                       angle: 0.06,
@@ -900,7 +1153,13 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
                         ),
                         child: const Text(
                           'HOLO LINK',
-                          style: TextStyle(color: LsColor.holoInk, fontSize: 7.5, fontFamily: kLsPixelLatin, fontWeight: FontWeight.w700, letterSpacing: 0.5),
+                          style: TextStyle(
+                            color: LsColor.holoInk,
+                            fontSize: 7.5,
+                            fontFamily: kLsPixelLatin,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
                         ),
                       ),
                     ),
@@ -985,7 +1244,11 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
               fontSize: ls.isPixel ? 17 : 18,
               fontWeight: ls.isHolo ? FontWeight.w900 : FontWeight.w700,
               height: 1.15,
-              fontFamily: ls.isNeon ? 'monospace' : ls.isPixel ? kLsPixelFont : null,
+              fontFamily: ls.isNeon
+                  ? 'monospace'
+                  : ls.isPixel
+                  ? kLsPixelFont
+                  : null,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -1014,7 +1277,11 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LsSectionHeader(title: lsT(context, '附近设备 · ${devices.length}', 'Nearby devices · ${devices.length}'), action: lsT(context, '扫描', 'Scan'), onAction: _scan),
+        LsSectionHeader(
+          title: lsT(context, '附近设备 · ${devices.length}', 'Nearby devices · ${devices.length}'),
+          action: lsT(context, '扫描', 'Scan'),
+          onAction: _scan,
+        ),
         ...devices.map((device) => _deviceRow(context, ls, device)),
       ],
     );
@@ -1140,7 +1407,10 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
         children: [
           Icon(Icons.chat_bubble_outline_rounded, size: 13, color: fg),
           const SizedBox(width: 5),
-                    Text(lsT(context, '发消息', 'Message'), style: TextStyle(color: fg, fontSize: ls.isPixel ? 11 : 11.5, fontWeight: ls.isPixel || ls.isHolo ? FontWeight.w800 : FontWeight.w600)),
+          Text(
+            lsT(context, '发消息', 'Message'),
+            style: TextStyle(color: fg, fontSize: ls.isPixel ? 11 : 11.5, fontWeight: ls.isPixel || ls.isHolo ? FontWeight.w800 : FontWeight.w600),
+          ),
         ],
       ),
     );
@@ -1166,14 +1436,14 @@ class _LinsendChatHomeState extends State<LinsendChatHome> {
     final preview = last == null
         ? '还没有消息'
         : last.kind == ChatMessageKind.text
-            ? (last.text ?? '')
-            : last.outgoing
-                ? '📄 ${last.fileName ?? '文件'}'
-                : last.status == ChatMessageStatus.sending
-                    ? '📥 正在接收 ${last.fileName ?? '文件'}'
-                    : last.status == ChatMessageStatus.failed
-                        ? '⚠️ 未接收 ${last.fileName ?? '文件'}'
-                        : '📄 ${last.fileName ?? '文件'}';
+        ? (last.text ?? '')
+        : last.outgoing
+        ? '📄 ${last.fileName ?? '文件'}'
+        : last.status == ChatMessageStatus.sending
+        ? '📥 正在接收 ${last.fileName ?? '文件'}'
+        : last.status == ChatMessageStatus.failed
+        ? '⚠️ 未接收 ${last.fileName ?? '文件'}'
+        : '📄 ${last.fileName ?? '文件'}';
     final online = device?.channels.whereType<HttpChannel>().any((c) => c.outbound == ChannelOutbound.reachable) ?? false;
 
     return Padding(
@@ -1251,7 +1521,7 @@ class _ScanPanel extends StatefulWidget {
   State<_ScanPanel> createState() => _ScanPanelState();
 }
 
-class _ScanPanelState extends State<_ScanPanel> with Refena {
+class _ScanPanelState extends State<_ScanPanel> with Refena, WidgetsBindingObserver {
   bool _running = true;
   int _found = 0;
   int _scanned = 0;
@@ -1259,15 +1529,42 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
   int _elapsedMs = 0;
   Timer? _ticker;
   final _sw = Stopwatch();
+  bool _foreground = true;
+
+  static bool _isForeground(AppLifecycleState? state) => state == null || state == AppLifecycleState.resumed;
 
   @override
   void initState() {
     super.initState();
+    _foreground = _isForeground(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = _isForeground(state);
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    if (!foreground) {
+      _ticker?.cancel();
+      _ticker = null;
+    } else if (mounted && _running) {
+      _armTicker();
+    }
+  }
+
+  void _armTicker() {
+    _ticker?.cancel();
+    if (!_foreground || !mounted || !_running) return;
+    _ticker = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (mounted && _foreground) setState(() => _elapsedMs = _sw.elapsedMilliseconds);
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     super.dispose();
   }
@@ -1283,20 +1580,14 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
     _sw
       ..reset()
       ..start();
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted) return;
-      setState(() => _elapsedMs = _sw.elapsedMilliseconds);
-    });
+    _armTicker();
     context.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
 
     final settings = context.read(settingsProvider);
     final localIp = context.read(localIpProvider).localIps.firstOrNull ?? '';
     final port = settings.port;
     // 组播 + 原生扫描先发出去，下面的 TCP 探测只负责「看得见的进度」
-    final native = context.global
-        .dispatchAsync(StartSmartScan())
-        .catchError((Object e) => debugPrint('LanShare scan failed: $e'));
+    final native = context.global.dispatchAsync(StartSmartScan()).catchError((Object e) => debugPrint('LanShare scan failed: $e'));
     final prefix = _prefixOf(localIp);
     await Future.wait([
       native,
@@ -1304,6 +1595,7 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
     ]);
     if (!mounted) return;
     _ticker?.cancel();
+    _ticker = null;
     setState(() {
       _running = false;
       _elapsedMs = _sw.elapsedMilliseconds;
@@ -1409,9 +1701,7 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
               LsProgress(value: _running ? pct : 1, height: 6),
               const SizedBox(height: 10),
               Text(
-                _running
-                    ? '组播发现 + 本机 /24 逐个 TCP 探测并行进行，扫到的设备会立刻出现在下面。'
-                    : '没扫到设备？确认双方在同一 Wi-Fi、且对方的接收服务开着；也可以用手动连接填 IP。',
+                _running ? '组播发现 + 本机 /24 逐个 TCP 探测并行进行，扫到的设备会立刻出现在下面。' : '没扫到设备？确认双方在同一 Wi-Fi、且对方的接收服务开着；也可以用手动连接填 IP。',
                 style: TextStyle(color: ls.textDim, fontSize: 11.5, height: 1.5),
               ),
             ],
@@ -1442,7 +1732,12 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(d.alias, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                            Text(
+                              d.alias,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: ls.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+                            ),
                             const SizedBox(height: 2),
                             Text(
                               '${d.channels.whereType<HttpChannel>().firstOrNull?.host ?? d.ip ?? ''}:${d.port}',
@@ -1483,7 +1778,6 @@ class _ScanPanelState extends State<_ScanPanel> with Refena {
   }
 }
 
-
 /// 霓虹 HUD 面板四角括号
 class _HudCornerPainter extends CustomPainter {
   final Color color;
@@ -1498,10 +1792,34 @@ class _HudCornerPainter extends CustomPainter {
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.square;
     const l = 12.0;
-    canvas.drawPath(Path()..moveTo(0, l)..lineTo(0, 0)..lineTo(l, 0), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, 0)..lineTo(size.width, 0)..lineTo(size.width, l), p);
-    canvas.drawPath(Path()..moveTo(0, size.height - l)..lineTo(0, size.height)..lineTo(l, size.height), p);
-    canvas.drawPath(Path()..moveTo(size.width - l, size.height)..lineTo(size.width, size.height)..lineTo(size.width, size.height - l), p);
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, l)
+        ..lineTo(0, 0)
+        ..lineTo(l, 0),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width - l, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(size.width, l),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, size.height - l)
+        ..lineTo(0, size.height)
+        ..lineTo(l, size.height),
+      p,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width - l, size.height)
+        ..lineTo(size.width, size.height)
+        ..lineTo(size.width, size.height - l),
+      p,
+    );
   }
 
   @override
